@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="108" fill="#0A0B0E"/>
+  <rect x="20" y="20" width="472" height="472" rx="92" stroke="#1E293B" stroke-width="6"/>
+  <!-- Outer Telemetry Arc -->
+  <path d="M112 344 A168 168 0 1 1 400 344" stroke="#1E293B" stroke-width="26" stroke-linecap="round"/>
+  <path d="M112 344 A168 168 0 0 1 366 128" stroke="#06B6D4" stroke-width="26" stroke-linecap="round"/>
+  <path d="M366 128 A168 168 0 0 1 420 272" stroke="#F59E0B" stroke-width="26" stroke-linecap="round"/>
+  <path d="M420 272 A168 168 0 0 1 400 344" stroke="#EF4444" stroke-width="26" stroke-linecap="round"/>
+  <!-- ECU Chip Core -->
+  <rect x="176" y="176" width="160" height="140" rx="24" fill="#12141A" stroke="#06B6D4" stroke-width="8"/>
+  <!-- Chip Pins Top/Bottom -->
+  <line x1="216" y1="152" x2="216" y2="176" stroke="#22D3EE" stroke-width="10" stroke-linecap="round"/>
+  <line x1="256" y1="152" x2="256" y2="176" stroke="#22D3EE" stroke-width="10" stroke-linecap="round"/>
+  <line x1="296" y1="152" x2="296" y2="176" stroke="#22D3EE" stroke-width="10" stroke-linecap="round"/>
+  <line x1="216" y1="316" x2="216" y2="340" stroke="#22D3EE" stroke-width="10" stroke-linecap="round"/>
+  <line x1="256" y1="316" x2="256" y2="340" stroke="#22D3EE" stroke-width="10" stroke-linecap="round"/>
+  <line x1="296" y1="316" x2="296" y2="340" stroke="#22D3EE" stroke-width="10" stroke-linecap="round"/>
+  <!-- Lightning Bolt / Tuning Pulse -->
+  <path d="M268 198 L224 252 H258 L244 296 L292 238 H258 L268 198 Z" fill="#F59E0B"/>
+  <!-- Brand Mark -->
+  <text x="256" y="408" text-anchor="middle" fill="#F8FAFC" font-family="system-ui, -apple-system, sans-serif" font-size="54" font-weight="800" letter-spacing="4">BWJ</text>
+  <text x="256" y="446" text-anchor="middle" fill="#22D3EE" font-family="system-ui, -apple-system, sans-serif" font-size="24" font-weight="700" letter-spacing="5">REMAP</text>
+</svg>

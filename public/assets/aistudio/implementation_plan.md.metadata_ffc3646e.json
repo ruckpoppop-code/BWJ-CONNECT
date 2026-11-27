@@ -1,0 +1,6 @@
+{
+  "summary":  "Revised implementation plan: moves 7.1 into top-level Menu 8 named BWJ.CONNECTSAVE without altering any existing menu names (1–7), wiring BWJ.CONNECT dashboard GNSS search/pause auto-capture directly into the offline Room vault 8 BWJ.CONNECTSAVE.",
+  "updatedAt":  "2026-11-21T11:17:07.753737392Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}

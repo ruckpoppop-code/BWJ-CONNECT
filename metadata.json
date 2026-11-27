@@ -1,0 +1,6 @@
+{
+  "name": "RemapOTG — BWJ REMAP",
+  "description": "โปรแกรมรีแมพ ECU ผ่านมือถือ รองรับสาย OTG จัดการคลังไฟล์จูน เช็คโค้ด DTC กราฟเซ็นเซอร์แบบเรียลไทม์ ปรับจูนเครื่องยนต์ ปิดเซ็นเซอร์ ลบจำนวนการอัด และล็อกรหัสกล่องแต่ละรุ่น พร้อมระบบ BWJ.CONNECT และ 8 BWJ.CONNECTSAVE",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
