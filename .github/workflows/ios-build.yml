@@ -8,12 +8,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       - uses: oven-sh/setup-bun@v2
       - name: Install dependencies & Capacitor iOS BLE
         run: |
           bun install
-          bun add --no-save @capacitor/core @capacitor/cli @capacitor/ios @capacitor-community/bluetooth-le
+          bun add --no-save @capacitor/core@^8.0.0 @capacitor/cli@^8.0.0 @capacitor/ios@^8.0.0 @capacitor-community/bluetooth-le@^8.0.0
       - name: Wire native iOS BleClient bridge
         run: |
           cat << 'EOF' > src/nativeIosBle.ts
@@ -43,22 +43,23 @@ jobs:
           from pathlib import Path
 
           plist_path = Path("ios/App/App/Info.plist")
-          with plist_path.open("rb") as f:
-              data = plistlib.load(f)
+          if plist_path.exists():
+              with plist_path.open("rb") as f:
+                  data = plistlib.load(f)
 
-          data["NSBluetoothAlwaysUsageDescription"] = "ใช้เชื่อมต่อ Bluetooth (BLE) กับบอร์ด ESP32 K-Line เพื่อจูนและอ่านค่าจากกล่อง ECU"
-          data["NSBluetoothPeripheralUsageDescription"] = "ใช้เชื่อมต่ออุปกรณ์ Bluetooth (BLE) สำหรับงานรีแมปและวินิจฉัยกล่อง ECU"
-          data["NSLocalNetworkUsageDescription"] = "ใช้เชื่อมต่อ Wi-Fi ภายในกับบอร์ด ESP32 (192.168.4.1) สำหรับจูนและอ่านค่าแบบไร้สาย"
+              data["NSBluetoothAlwaysUsageDescription"] = "ใช้เชื่อมต่อ Bluetooth (BLE) กับบอร์ด ESP32 K-Line เพื่อจูนและอ่านค่าจากกล่อง ECU"
+              data["NSBluetoothPeripheralUsageDescription"] = "ใช้เชื่อมต่ออุปกรณ์ Bluetooth (BLE) สำหรับงานรีแมปและวินิจฉัยกล่อง ECU"
+              data["NSLocalNetworkUsageDescription"] = "ใช้เชื่อมต่อ Wi-Fi ภายในกับบอร์ด ESP32 (192.168.4.1) สำหรับจูนและอ่านค่าแบบไร้สาย"
 
-          ats = data.get("NSAppTransportSecurity")
-          if not isinstance(ats, dict):
-              ats = {}
-          ats["NSAllowsArbitraryLoads"] = True
-          ats["NSAllowsLocalNetworking"] = True
-          data["NSAppTransportSecurity"] = ats
+              ats = data.get("NSAppTransportSecurity")
+              if not isinstance(ats, dict):
+                  ats = {}
+              ats["NSAllowsArbitraryLoads"] = True
+              ats["NSAllowsLocalNetworking"] = True
+              data["NSAppTransportSecurity"] = ats
 
-          with plist_path.open("wb") as f:
-              plistlib.dump(data, f)
+              with plist_path.open("wb") as f:
+                  plistlib.dump(data, f)
           PY
           npx cap sync ios
       - name: Build unsigned iOS app & package IPA
