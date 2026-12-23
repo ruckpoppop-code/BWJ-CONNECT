@@ -6,6 +6,8 @@ export type MenuId =
   | 'menu2_dtc'
   | 'menu3_sensors'
   | 'menu4_tuning'
+  | 'menu5_graph'
+  | 'menu6_3d'
   | 'admin_console'
   | 'notifications';
 
@@ -33,6 +35,14 @@ export interface TuneFileItem {
   sizeKb: number;
   updatedAt: string;
   notes: string;
+  isUserSaved?: boolean;
+  revLimitRpm?: number;
+  savedMap?: MapTableData;
+  savedSensorFlags?: SensorDisableFlags;
+  startOffsetHex?: string;
+  checksumOffsetHex?: string;
+  binEcuType?: number;
+  binModelLabel?: string;
 }
 
 export interface DtcFaultCode {
@@ -57,6 +67,8 @@ export interface LiveTelemetrySample {
   ignAdvanceDeg: number;
   injectorMs: number;
   mapKpa: number;
+  o2Voltage?: number;
+  stftPct?: number;
 }
 
 export interface GnssConstellations {
@@ -113,9 +125,11 @@ export interface BwjSatelliteRun {
 export interface SensorDisableFlags {
   o2SensorOff: boolean;
   evapPurgeOff: boolean;
-  egrValveOff: boolean;
+  idlingStopOff: boolean;
   immobilizerBypass: boolean;
   bankAngleOff: boolean;
+  lopeIdleEnabled: boolean;
+  lopeIdleLevel: number;
   fanTempOnC: number;
   idleTargetRpm: number;
   quickShifterCutMs: number;
@@ -148,3 +162,18 @@ export interface ModelBinXdfWorkspace {
   activeXdfTableId: string;
   xdfSelectedCell: { r: number; c: number };
 }
+
+export interface XdfLibraryItem {
+  id: string;
+  fileName: string;
+  ecuCode: string;
+  modelLabel: string;
+  romSizeKb: number;
+  tableCount: number;
+  scalarCount: number;
+  updatedAt: string;
+  isUserUploaded?: boolean;
+  xmlContent?: string;
+  notes?: string;
+}
+

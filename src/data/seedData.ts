@@ -36,37 +36,52 @@ export interface HondaPerYearSpecSeed {
   lockKeyHex: string;
   stockRevLimitRpm: number;
   revLimitRpm: number;
-  romSizeBytes: 49152 | 57344 | 65536 | 262144 | 524288;
+  romSizeBytes: 32768 | 49152 | 57344 | 65536 | 262144 | 524288;
   mapBaseAddress: number;
   isShindengen?: boolean;
 }
 
 export const HONDA_PER_YEAR_CATALOG: HondaPerYearSpecSeed[] = [
-  // ---- เวฟ 110i (Wave 110i · แยกทีละปี 2014–2026 และแยกรหัสทุกกล่อง) ----
+  // ---- เวฟ 110i (Wave 110i · ครบทุกโฉม 2009–2026 แยกรหัสทุกกล่อง 32KB / 48KB / 64KB) ----
+  { familyId: 'WAVE_110', code: 'KEIHIN-38770-KWB-601', partNumber: '38770-KWB-601', year: 2009, ccLabel: '110cc', seriesName: 'Wave 110i รุ่นแรก (KWB)', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B1-09-60-01', stockRevLimitRpm: 8800, revLimitRpm: 10200, romSizeBytes: 32768, mapBaseAddress: 0x4200 },
+  { familyId: 'WAVE_110', code: 'KEIHIN-38770-KWW-601', partNumber: '38770-KWW-601', year: 2011, ccLabel: '110cc', seriesName: 'Wave 110i รุ่นแรก', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B2-11-60-01', stockRevLimitRpm: 8800, revLimitRpm: 10200, romSizeBytes: 32768, mapBaseAddress: 0x4200 },
+  { familyId: 'WAVE_110', code: 'KEIHIN-38770-KWW-642', partNumber: '38770-KWW-642', year: 2013, ccLabel: '110cc', seriesName: 'Wave 110i', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B2-13-64-02', stockRevLimitRpm: 8800, revLimitRpm: 10200, romSizeBytes: 49152, mapBaseAddress: 0x4200 },
   { familyId: 'WAVE_110', code: 'KEIHIN-38770-KWW-643', partNumber: '38770-KWW-643', year: 2014, ccLabel: '110cc', seriesName: 'Wave 110i', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B2-14-64-03', stockRevLimitRpm: 8800, revLimitRpm: 10200, romSizeBytes: 49152, mapBaseAddress: 0x4200 },
-  { familyId: 'WAVE_110', code: 'KEIHIN-38770-KWW-645', partNumber: '38770-KWW-645', year: 2015, ccLabel: '110cc', seriesName: 'Wave 110i', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B2-15-64-05', stockRevLimitRpm: 8800, revLimitRpm: 10200, romSizeBytes: 57344, mapBaseAddress: 0x0200 },
-  { familyId: 'WAVE_110', code: 'KEIHIN-38770-KWW-B21', partNumber: '38770-KWW-B21', year: 2016, ccLabel: '110cc', seriesName: 'Wave 110i', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B2-16-B2-01', stockRevLimitRpm: 8800, revLimitRpm: 10200, romSizeBytes: 57344, mapBaseAddress: 0x0200 },
-  { familyId: 'WAVE_110', code: 'KEIHIN-38770-KWW-B22', partNumber: '38770-KWW-B22', year: 2017, ccLabel: '110cc', seriesName: 'Wave 110i', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B2-17-B2-02', stockRevLimitRpm: 8800, revLimitRpm: 10200, romSizeBytes: 57344, mapBaseAddress: 0x0200 },
-  { familyId: 'WAVE_110', code: 'KEIHIN-38770-KWW-B23', partNumber: '38770-KWW-B23', year: 2018, ccLabel: '110cc', seriesName: 'Wave 110i', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B2-18-B2-03', stockRevLimitRpm: 8800, revLimitRpm: 10200, romSizeBytes: 57344, mapBaseAddress: 0x0200 },
+  { familyId: 'WAVE_110', code: 'KEIHIN-38770-K03-T61', partNumber: '38770-K03-T61', year: 2014, ccLabel: '110cc', seriesName: 'Wave 110i / Dream K03', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B3-14-T6-01', stockRevLimitRpm: 8800, revLimitRpm: 10200, romSizeBytes: 49152, mapBaseAddress: 0x4200 },
+  { familyId: 'WAVE_110', code: 'KEIHIN-38770-KWW-645', partNumber: '38770-KWW-645', year: 2015, ccLabel: '110cc', seriesName: 'Wave 110i', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B2-15-64-05', stockRevLimitRpm: 8800, revLimitRpm: 10200, romSizeBytes: 49152, mapBaseAddress: 0x4200 },
+  { familyId: 'WAVE_110', code: 'KEIHIN-38770-KWW-B21', partNumber: '38770-KWW-B21', year: 2016, ccLabel: '110cc', seriesName: 'Wave 110i', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B2-16-B2-01', stockRevLimitRpm: 8800, revLimitRpm: 10200, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
+  { familyId: 'WAVE_110', code: 'KEIHIN-38770-K03-H01', partNumber: '38770-K03-H01', year: 2016, ccLabel: '110cc', seriesName: 'Wave 110i / Dream K03', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B3-16-H0-01', stockRevLimitRpm: 8800, revLimitRpm: 10200, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
+  { familyId: 'WAVE_110', code: 'KEIHIN-38770-KWW-B22', partNumber: '38770-KWW-B22', year: 2017, ccLabel: '110cc', seriesName: 'Wave 110i', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B2-17-B2-02', stockRevLimitRpm: 8800, revLimitRpm: 10200, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
+  { familyId: 'WAVE_110', code: 'KEIHIN-38770-KWW-B23', partNumber: '38770-KWW-B23', year: 2018, ccLabel: '110cc', seriesName: 'Wave 110i', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B2-18-B2-03', stockRevLimitRpm: 8800, revLimitRpm: 10200, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
+  { familyId: 'WAVE_110', code: 'KEIHIN-38770-K58-T81', partNumber: '38770-K58-T81', year: 2018, ccLabel: '110cc', seriesName: 'Wave 110i (K58-T81)', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B5-18-T8-01', stockRevLimitRpm: 8900, revLimitRpm: 10300, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_110', code: 'KEIHIN-38770-K58-TC1', partNumber: '38770-K58-TC1', year: 2019, ccLabel: '110cc', seriesName: 'Wave 110i LED', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B5-19-TC-01', stockRevLimitRpm: 8900, revLimitRpm: 10300, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_110', code: 'KEIHIN-38770-K58-TC2', partNumber: '38770-K58-TC2', year: 2020, ccLabel: '110cc', seriesName: 'Wave 110i LED', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B5-20-TC-02', stockRevLimitRpm: 8900, revLimitRpm: 10300, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
+  { familyId: 'WAVE_110', code: 'KEIHIN-38770-K58M-TC1', partNumber: '38770-K58M-TC1', year: 2020, ccLabel: '110cc', seriesName: 'Wave 110i LED (K58M)', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B5-20-M1-01', stockRevLimitRpm: 8900, revLimitRpm: 10300, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_110', code: 'KEIHIN-38770-K1M-T01', partNumber: '38770-K1M-T01', year: 2021, ccLabel: '110cc', seriesName: 'Wave 110i ใหม่', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B9-21-T0-01', stockRevLimitRpm: 9000, revLimitRpm: 10400, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_110', code: 'KEIHIN-38770-K1M-T02', partNumber: '38770-K1M-T02', year: 2022, ccLabel: '110cc', seriesName: 'Wave 110i ใหม่', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B9-22-T0-02', stockRevLimitRpm: 9000, revLimitRpm: 10400, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
+  { familyId: 'WAVE_110', code: 'KEIHIN-38770-K2J-T01', partNumber: '38770-K2J-T01', year: 2022, ccLabel: '110cc', seriesName: 'Wave 110i K2J', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'BA-22-T0-01', stockRevLimitRpm: 9000, revLimitRpm: 10400, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_110', code: 'KEIHIN-38770-K1M-T11', partNumber: '38770-K1M-T11', year: 2023, ccLabel: '110cc', seriesName: 'Wave 110i ใหม่', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B9-23-T1-01', stockRevLimitRpm: 9000, revLimitRpm: 10400, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
+  { familyId: 'WAVE_110', code: 'KEIHIN-38770-K3F-T01', partNumber: '38770-K3F-T01', year: 2023, ccLabel: '110cc', seriesName: 'Wave 110i K3F', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'BB-23-T0-01', stockRevLimitRpm: 9000, revLimitRpm: 10400, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_110', code: 'KEIHIN-38770-K1M-T12', partNumber: '38770-K1M-T12', year: 2024, ccLabel: '110cc', seriesName: 'Wave 110i ใหม่', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B9-24-T1-02', stockRevLimitRpm: 9000, revLimitRpm: 10400, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_110', code: 'KEIHIN-38770-K1M-T21', partNumber: '38770-K1M-T21', year: 2025, ccLabel: '110cc', seriesName: 'Wave 110i ใหม่', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B9-25-T2-01', stockRevLimitRpm: 9000, revLimitRpm: 10400, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
+  { familyId: 'WAVE_110', code: 'KEIHIN-38770-K2J-TH1', partNumber: '38770-K2J-TH1', year: 2025, ccLabel: '110cc', seriesName: 'Wave 110i K2J TH1', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'BA-25-TH-01', stockRevLimitRpm: 9000, revLimitRpm: 10400, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_110', code: 'KEIHIN-38770-K1M-T22', partNumber: '38770-K1M-T22', year: 2026, ccLabel: '110cc', seriesName: 'Wave 110i ใหม่', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'B9-26-T2-02', stockRevLimitRpm: 9000, revLimitRpm: 10400, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
 
-  // ---- เวฟ 125i (Wave 125i · แยกทีละปี 2014–2026 และแยกรหัสทุกกล่อง) ----
+  // ---- เวฟ 125i (Wave 125i · ครบทุกโฉม 2012–2026 แยกรหัสทุกกล่อง 32KB / 48KB / 64KB) ----
+  { familyId: 'WAVE_125', code: 'KEIHIN-38770-KVL-N01', partNumber: '38770-KVL-N01', year: 2012, ccLabel: '125cc', seriesName: 'Wave 125i บังลม', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A0-12-N0-01', stockRevLimitRpm: 9000, revLimitRpm: 10400, romSizeBytes: 32768, mapBaseAddress: 0x4200 },
   { familyId: 'WAVE_125', code: 'KEIHIN-38770-KYZ-901', partNumber: '38770-KYZ-901', year: 2014, ccLabel: '125cc', seriesName: 'Wave 125i ปลาวาฬ', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A1-14-90-01', stockRevLimitRpm: 9000, revLimitRpm: 10500, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_125', code: 'KEIHIN-38770-KYZ-902', partNumber: '38770-KYZ-902', year: 2015, ccLabel: '125cc', seriesName: 'Wave 125i ปลาวาฬ', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A1-15-90-02', stockRevLimitRpm: 9000, revLimitRpm: 10500, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
+  { familyId: 'WAVE_125', code: 'KEIHIN-38770-KZV-A61', partNumber: '38770-KZV-A61', year: 2015, ccLabel: '125cc', seriesName: 'Wave 125i KZV', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A2-15-A6-01', stockRevLimitRpm: 9000, revLimitRpm: 10500, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_125', code: 'KEIHIN-38770-KYZ-T01', partNumber: '38770-KYZ-T01', year: 2016, ccLabel: '125cc', seriesName: 'Wave 125i ปลาวาฬ', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A1-16-T0-01', stockRevLimitRpm: 9000, revLimitRpm: 10500, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_125', code: 'KEIHIN-38770-KYZ-T02', partNumber: '38770-KYZ-T02', year: 2017, ccLabel: '125cc', seriesName: 'Wave 125i ปลาวาฬ', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A1-17-T0-02', stockRevLimitRpm: 9000, revLimitRpm: 10500, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
+  { familyId: 'WAVE_125', code: 'KEIHIN-38770-KYZ-T03', partNumber: '38770-KYZ-T03', year: 2017, ccLabel: '125cc', seriesName: 'Wave 125i ปลาวาฬ (48KB)', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A1-17-T0-03', stockRevLimitRpm: 9000, revLimitRpm: 10500, romSizeBytes: 49152, mapBaseAddress: 0x4200 },
   { familyId: 'WAVE_125', code: 'KEIHIN-38770-K73-T61', partNumber: '38770-K73-T61', year: 2018, ccLabel: '125cc', seriesName: 'Wave 125i LED', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A4-18-T6-01', stockRevLimitRpm: 9100, revLimitRpm: 10600, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
+  { familyId: 'WAVE_125', code: 'KEIHIN-38770-K73-T32', partNumber: '38770-K73-T32', year: 2019, ccLabel: '125cc', seriesName: 'Wave 125i LED (T32)', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A4-19-T3-02', stockRevLimitRpm: 9100, revLimitRpm: 10600, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_125', code: 'KEIHIN-38770-K73-T62', partNumber: '38770-K73-T62', year: 2019, ccLabel: '125cc', seriesName: 'Wave 125i LED', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A4-19-T6-02', stockRevLimitRpm: 9100, revLimitRpm: 10600, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_125', code: 'KEIHIN-38770-K73-TA1', partNumber: '38770-K73-TA1', year: 2020, ccLabel: '125cc', seriesName: 'Wave 125i LED', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A4-20-TA-01', stockRevLimitRpm: 9100, revLimitRpm: 10600, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_125', code: 'KEIHIN-38770-K73-TA2', partNumber: '38770-K73-TA2', year: 2021, ccLabel: '125cc', seriesName: 'Wave 125i LED', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A4-21-TA-02', stockRevLimitRpm: 9100, revLimitRpm: 10600, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_125', code: 'KEIHIN-38770-K73-TE1', partNumber: '38770-K73-TE1', year: 2022, ccLabel: '125cc', seriesName: 'Wave 125i LED', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A4-22-TE-01', stockRevLimitRpm: 9100, revLimitRpm: 10600, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
+  { familyId: 'WAVE_125', code: 'KEIHIN-38770-K73-TC2', partNumber: '38770-K73-TC2', year: 2022, ccLabel: '125cc', seriesName: 'Wave 125i LED (TC2)', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A4-22-TC-02', stockRevLimitRpm: 9100, revLimitRpm: 10600, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_125', code: 'KEIHIN-38770-K2P-T01', partNumber: '38770-K2P-T01', year: 2023, ccLabel: '125cc', seriesName: 'Wave 125i ใหม่', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A7-23-T0-01', stockRevLimitRpm: 9200, revLimitRpm: 10800, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_125', code: 'KEIHIN-38770-K2P-T02', partNumber: '38770-K2P-T02', year: 2024, ccLabel: '125cc', seriesName: 'Wave 125i ใหม่', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A7-24-T0-02', stockRevLimitRpm: 9200, revLimitRpm: 10800, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
   { familyId: 'WAVE_125', code: 'KEIHIN-38770-K2P-T11', partNumber: '38770-K2P-T11', year: 2025, ccLabel: '125cc', seriesName: 'Wave 125i ใหม่', manufacturer: 'Keihin PGM-FI', flashProtocol: 'K-Line ISO-9141 OTG', lockKeyHex: 'A7-25-T1-01', stockRevLimitRpm: 9200, revLimitRpm: 10800, romSizeBytes: 65536, mapBaseAddress: 0x8200 },
@@ -132,8 +147,26 @@ export const HONDA_PER_YEAR_CATALOG: HondaPerYearSpecSeed[] = [
 export function getHondaFamilyFromCode(ecuCode: string): string {
   const exact = HONDA_PER_YEAR_CATALOG.find((item) => item.code === ecuCode);
   if (exact) return exact.familyId;
-  if (ecuCode.includes('KWW') || ecuCode.includes('K58') || ecuCode.includes('K1M')) return 'WAVE_110';
-  if (ecuCode.includes('KYZ') || ecuCode.includes('K73') || ecuCode.includes('K2P')) return 'WAVE_125';
+  if (
+    ecuCode.includes('KWW') ||
+    ecuCode.includes('K58') ||
+    ecuCode.includes('K1M') ||
+    ecuCode.includes('K03') ||
+    ecuCode.includes('K2J') ||
+    ecuCode.includes('K3F') ||
+    ecuCode.includes('KWB')
+  ) {
+    return 'WAVE_110';
+  }
+  if (
+    ecuCode.includes('KYZ') ||
+    ecuCode.includes('K73') ||
+    ecuCode.includes('K2P') ||
+    ecuCode.includes('KZV') ||
+    ecuCode.includes('KVL')
+  ) {
+    return 'WAVE_125';
+  }
   if (ecuCode.includes('K12') || ecuCode.includes('K2T')) return 'LEAD_125';
   if (ecuCode.includes('K3M')) return 'GIORNO_125';
   if (ecuCode.includes('KZR') || ecuCode.includes('K60')) return 'CLICK_125';
@@ -189,9 +222,11 @@ export const INITIAL_DTC_CODES_BY_MODEL: Record<string, DtcFaultCode[]> = Object
 export const INITIAL_SENSOR_FLAGS: SensorDisableFlags = {
   o2SensorOff: false,
   evapPurgeOff: true,
-  egrValveOff: false,
+  idlingStopOff: false,
   immobilizerBypass: false,
   bankAngleOff: false,
+  lopeIdleEnabled: false,
+  lopeIdleLevel: 2,
   fanTempOnC: 94,
   idleTargetRpm: 1550,
   quickShifterCutMs: 60,
@@ -200,16 +235,44 @@ export const INITIAL_SENSOR_FLAGS: SensorDisableFlags = {
 export function getDefaultSensorFlagsForCode(code: string): SensorDisableFlags {
   const family = getHondaFamilyFromCode(code);
   if (family === 'WAVE_110') {
-    return { ...INITIAL_SENSOR_FLAGS, o2SensorOff: true, fanTempOnC: 96, idleTargetRpm: 1450, quickShifterCutMs: 65 };
+    return {
+      ...INITIAL_SENSOR_FLAGS,
+      o2SensorOff: true,
+      idlingStopOff: false,
+      fanTempOnC: 96,
+      idleTargetRpm: 1450,
+      quickShifterCutMs: 65,
+    };
   }
   if (family === 'WAVE_125') {
-    return { ...INITIAL_SENSOR_FLAGS, o2SensorOff: true, fanTempOnC: 94, idleTargetRpm: 1500, quickShifterCutMs: 60 };
+    return {
+      ...INITIAL_SENSOR_FLAGS,
+      o2SensorOff: true,
+      idlingStopOff: false,
+      fanTempOnC: 94,
+      idleTargetRpm: 1500,
+      quickShifterCutMs: 60,
+    };
   }
   if (family === 'LEAD_125' || family === 'GIORNO_125') {
-    return { ...INITIAL_SENSOR_FLAGS, o2SensorOff: false, fanTempOnC: 93, idleTargetRpm: 1600, quickShifterCutMs: 60 };
+    return {
+      ...INITIAL_SENSOR_FLAGS,
+      o2SensorOff: false,
+      idlingStopOff: true,
+      fanTempOnC: 93,
+      idleTargetRpm: 1600,
+      quickShifterCutMs: 60,
+    };
   }
   if (family === 'CLICK_160' || family === 'PCX_160') {
-    return { ...INITIAL_SENSOR_FLAGS, o2SensorOff: false, fanTempOnC: 92, idleTargetRpm: 1550, quickShifterCutMs: 58 };
+    return {
+      ...INITIAL_SENSOR_FLAGS,
+      o2SensorOff: false,
+      idlingStopOff: true,
+      fanTempOnC: 92,
+      idleTargetRpm: 1550,
+      quickShifterCutMs: 58,
+    };
   }
   return { ...INITIAL_SENSOR_FLAGS };
 }
@@ -301,74 +364,7 @@ export function getDefaultMapDataForCode(code: string): MapTableData {
   return INITIAL_MAP_DATA_BY_MODEL[code] ?? INITIAL_MAP_DATA;
 }
 
-export const INITIAL_BWJ_RUNS: BwjSatelliteRun[] = [
-  {
-    id: 'run-seed-1',
-    ecuCode: 'KEIHIN-38770-K2P-T01',
-    startedAtMillis: Date.now() - 1000 * 60 * 60 * 5,
-    endedAtMillis: Date.now() - 1000 * 60 * 60 * 5 + 24400,
-    durationMillis: 24400,
-    distanceMeters: 402.8,
-    topSpeedKmh: 138.6,
-    avgSpeedKmh: 94.2,
-    minAfr: 12.4,
-    maxAfr: 14.5,
-    avgAfr: 13.1,
-    maxRpm: 10680,
-    maxEctC: 91.4,
-    maxTpsPct: 100,
-    maxSatellitesUsed: 26,
-    constellations: 'GPS · GLONASS · GALILEO · BeiDou · QZSS',
-    speedTimeline: [
-      0, 18.4, 39.2, 56.8, 72.5, 84.1, 95.6, 104.2, 112.9, 119.4, 125.1, 130.2,
-      134.8, 137.4, 138.6, 137.9, 129.0, 114.2, 92.5, 68.0, 42.1, 19.5, 0,
-    ],
-  },
-  {
-    id: 'run-seed-2',
-    ecuCode: 'KEIHIN-38770-K1Z-T02',
-    startedAtMillis: Date.now() - 1000 * 60 * 60 * 22,
-    endedAtMillis: Date.now() - 1000 * 60 * 60 * 22 + 38200,
-    durationMillis: 38200,
-    distanceMeters: 1004.5,
-    topSpeedKmh: 131.4,
-    avgSpeedKmh: 94.7,
-    minAfr: 12.7,
-    maxAfr: 14.8,
-    avgAfr: 13.5,
-    maxRpm: 9980,
-    maxEctC: 95.8,
-    maxTpsPct: 100,
-    maxSatellitesUsed: 23,
-    constellations: 'GPS · GLONASS · GALILEO · BeiDou',
-    speedTimeline: [
-      0, 15.2, 33.8, 50.1, 66.4, 79.8, 91.2, 101.0, 108.5, 114.6, 119.8, 123.5,
-      126.9, 129.1, 130.8, 131.4, 130.9, 126.4, 115.2, 96.0, 74.3, 45.8, 22.1, 4.0,
-    ],
-  },
-  {
-    id: 'run-seed-3',
-    ecuCode: 'KEIHIN-30400-K2S-T02',
-    startedAtMillis: Date.now() - 1000 * 60 * 60 * 48,
-    endedAtMillis: Date.now() - 1000 * 60 * 60 * 48 + 19800,
-    durationMillis: 19800,
-    distanceMeters: 405.2,
-    topSpeedKmh: 134.8,
-    avgSpeedKmh: 96.6,
-    minAfr: 12.5,
-    maxAfr: 14.4,
-    avgAfr: 13.2,
-    maxRpm: 10450,
-    maxEctC: 94.2,
-    maxTpsPct: 100,
-    maxSatellitesUsed: 28,
-    constellations: 'GPS · GLONASS · GALILEO · BeiDou · QZSS',
-    speedTimeline: [
-      0, 18.5, 38.1, 56.3, 72.0, 86.4, 98.8, 108.2, 116.9, 123.7, 128.5,
-      132.1, 134.8, 133.0, 124.2, 104.4, 78.6, 46.0, 15.2,
-    ],
-  },
-];
+export const INITIAL_BWJ_RUNS: BwjSatelliteRun[] = [];
 
 export const MENU_DEFINITIONS = [
   {
@@ -384,6 +380,12 @@ export const MENU_DEFINITIONS = [
     subtitle: 'Fuel & Ignition Maps · Rev Limit',
   },
   {
+    id: 'menu1_vault' as const,
+    numberLabel: '1.1',
+    title: 'คลังไฟล์จูน',
+    subtitle: 'Tune File Vault & K-Line Flash',
+  },
+  {
     id: 'menu2_dtc' as const,
     numberLabel: '2',
     title: 'เช็คโค้ด DTC',
@@ -396,9 +398,15 @@ export const MENU_DEFINITIONS = [
     subtitle: 'Live AFR Matrix & Sensors',
   },
   {
-    id: 'menu1_vault' as const,
+    id: 'menu5_graph' as const,
     numberLabel: '4',
-    title: 'จัดการคลังไฟล์จูน',
-    subtitle: 'Tune File Vault & K-Line Flash',
+    title: 'กราฟผลการวิ่ง & สถิติ',
+    subtitle: 'Top Speed & Max RPM Graph',
+  },
+  {
+    id: 'menu6_3d' as const,
+    numberLabel: '5',
+    title: 'กราฟ 3D (TunerPro)',
+    subtitle: '3D Surface Map Viewer',
   },
 ];

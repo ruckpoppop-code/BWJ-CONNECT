@@ -10,7 +10,12 @@ import {
   getDefaultSensorFlagsForCode,
 } from '../data/seedData';
 import { TuneFileItem } from '../types/remap';
-import { HondaEcuFlasher } from './hondaEcuFlash';
+import {
+  ECM_DATABASE,
+  HondaEcuFlasher,
+  lookupEcmByPartCode,
+  lookupEcmDatabase,
+} from './hondaEcuFlash';
 import { ParsedXdfDocument, parseXdfXml } from './xdfParser';
 
 export interface HondaTuneSpec {
@@ -257,7 +262,7 @@ export interface GeneratedHondaRomPackage {
   checksumHex: string;
 }
 
-function buildFinalRomAndChecksum(spec: HondaTuneSpec) {
+export function buildFinalRomAndChecksum(spec: HondaTuneSpec) {
   const n = spec.romSizeBytes;
   const base = spec.mapBaseAddress;
   const raw = new Uint8Array(n);
@@ -355,7 +360,7 @@ function buildFinalRomAndChecksum(spec: HondaTuneSpec) {
     raw[n - 3] = 90;
     raw[n - 2] = 90;
     raw[n - 1] = 90;
-  } else if (n === 57344) {
+  } else if (n === 32768 || n === 57344) {
     raw[n - 4] = 255;
     raw[n - 3] = 255;
     raw[n - 2] = 170;
@@ -378,10 +383,10 @@ function buildFinalRomAndChecksum(spec: HondaTuneSpec) {
 
   const csOffNum = parseInt(offsets.checksumOffset, 16) || 0;
   const csVal = spec.isShindengen
-    ? ((finalBin[0x103c] |
-        (finalBin[0x103d] << 8) |
-        (finalBin[0x103e] << 16) |
-        ((finalBin[0x103f] << 24) >>> 0)) >>>
+    ? ((finalBin[0x1042] |
+        (finalBin[0x1043] << 8) |
+        (finalBin[0x1044] << 16) |
+        ((finalBin[0x1045] << 24) >>> 0)) >>>
         0)
     : finalBin[csOffNum] ?? 0;
 
@@ -425,6 +430,11 @@ export function buildInitialHondaTuneItems(): TuneFileItem[] {
       sizeKb: Math.round(spec.romSizeBytes / 1024),
       updatedAt: `${spec.romSizeBytes.toLocaleString()} bytes`,
       notes: spec.notes,
+      revLimitRpm: spec.revLimitRpm,
+      startOffsetHex: built.startOffsetHex,
+      checksumOffsetHex: built.checksumOffsetHex,
+      binEcuType: built.ecuType,
+      binModelLabel: spec.modelHeader,
     };
   });
 }
@@ -439,6 +449,26 @@ export function findHondaTuneSpec(
   }
   if (ecuCode) {
     return HONDA_110_160_TUNE_SPECS.find((s) => s.ecuCode === ecuCode);
+  }
+  return undefined;
+}
+
+export function findTuneSpecForEcmId(ecmId: string): HondaTuneSpec | undefined {
+  if (!ecmId) return undefined;
+  const dbMatch = lookupEcmDatabase(ecmId);
+  if (dbMatch) {
+    const cleanPart = dbMatch.part_code.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    const found = HONDA_110_160_TUNE_SPECS.find((s) => {
+      const sClean = s.ecuCode.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+      const mClean = s.modelHeader.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+      return (
+        sClean.includes(cleanPart) ||
+        cleanPart.includes(sClean) ||
+        mClean.includes(cleanPart) ||
+        cleanPart.includes(mClean)
+      );
+    });
+    if (found) return found;
   }
   return undefined;
 }

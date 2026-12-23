@@ -44,8 +44,8 @@ const SensorChartTooltip: React.FC<CustomTooltipProps> = ({ active, payload, fue
   if (!point) return null;
 
   return (
-    <div className="rounded-lg border border-[#2D3340] bg-[#12141A]/95 px-3 py-2.5 shadow-xl backdrop-blur-sm text-xs">
-      <div className="flex items-center justify-between gap-4 border-b border-[#252A34] pb-1.5 mb-1.5">
+    <div className="rounded-lg border border-emerald-500/30 bg-[#050C08]/95 px-3 py-2.5 shadow-xl backdrop-blur-sm text-xs">
+      <div className="flex items-center justify-between gap-4 border-b border-emerald-500/20 pb-1.5 mb-1.5">
         <span className="font-mono-num text-neutral-400">เวลา {point.timeLabel}</span>
         <span className="font-mono-num text-neutral-500">#{point.sampleIndex + 1}</span>
       </div>
@@ -137,7 +137,7 @@ export const LiveSensorRechartsGraph: React.FC<LiveSensorRechartsGraphProps> = (
   }, [chartData]);
 
   return (
-    <div className="rounded-xl border border-[#252A34] bg-[#12141A] p-5 space-y-4">
+    <div className="rounded-xl border border-emerald-500/25 carbon-panel p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold text-white">
@@ -170,7 +170,7 @@ export const LiveSensorRechartsGraph: React.FC<LiveSensorRechartsGraphProps> = (
             className={`min-h-[40px] px-3 rounded-lg border text-xs font-medium transition-colors ${
               showTps
                 ? 'border-amber-400/60 bg-amber-500/10 text-amber-300'
-                : 'border-[#252A34] bg-[#0B0D12] text-neutral-400 hover:text-neutral-200'
+                : 'border-emerald-500/20 bg-[#040906]/90 text-neutral-400 hover:text-neutral-200'
             }`}
           >
             {showTps ? 'ซ่อน TPS %' : 'แสดง TPS %'}
@@ -178,16 +178,16 @@ export const LiveSensorRechartsGraph: React.FC<LiveSensorRechartsGraphProps> = (
         </div>
       </div>
 
-      <div className="relative h-72 w-full rounded-xl border border-[#1E232D] bg-[#0B0D12] pt-3 pr-2 pb-1 pl-1">
+      <div className="relative h-72 w-full rounded-xl border border-emerald-500/20 bg-[#040906]/90 pt-3 pr-2 pb-1 pl-1">
         {chartData.length === 0 ? (
           <div className="flex h-full w-full flex-col items-center justify-center px-4 text-center">
             <p className="text-sm font-medium text-neutral-300">
               {isEngineRunning
-                ? 'กำลังรับข้อมูล RPM และ AFR จากกล่อง ECU...'
-                : 'รอการตอบสนองของกล่อง ECU ผ่านสาย USB OTG'}
+                ? 'กำลังรับค่า RPM และ AFR จากกล่อง ECU...'
+                : 'เสียบสาย USB OTG เข้ากล่อง ECU เพื่อแสดงกราฟสด'}
             </p>
             <p className="mt-1 text-xs text-neutral-500">
-              เมื่อเชื่อมต่อสาย OTG และสตาร์ทเครื่องยนต์ กราฟรอบเครื่องยนต์และค่า {fuelUnit} จะอัปเดตแบบเรียลไทม์ทันที
+              เมื่อกล่อง ECU ตอบกลับ กราฟรอบเครื่องยนต์และค่า {fuelUnit} จะแสดงผลแบบเรียลไทม์ทันที
             </p>
           </div>
         ) : (
@@ -203,13 +203,13 @@ export const LiveSensorRechartsGraph: React.FC<LiveSensorRechartsGraphProps> = (
                 </linearGradient>
               </defs>
 
-              <CartesianGrid stroke="#1F2430" strokeDasharray="3 3" vertical={false} />
+              <CartesianGrid stroke="#122B1E" strokeDasharray="3 3" vertical={false} />
 
               <XAxis
                 dataKey="sampleIndex"
                 tickFormatter={(val: number) => chartData[val]?.timeLabel ?? ''}
                 tick={{ fill: '#6B7280', fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}
-                axisLine={{ stroke: '#252A34' }}
+                axisLine={{ stroke: '#1B3B2B' }}
                 tickLine={false}
                 minTickGap={28}
               />

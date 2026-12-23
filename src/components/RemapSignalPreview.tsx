@@ -2,16 +2,28 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { HelpCircle, ChevronDown, ChevronUp, RotateCcw, Table2 } from 'lucide-react';
 import { FuelMixUnit, LiveTelemetrySample, MapTableData } from '../types/remap';
 import { formatFuelValue } from '../utils/storage';
+import {
+  AfrCollectionFilters,
+  AfrGridProfile,
+  DEFAULT_SCOOTER_AF_FILTERS,
+  O2CalibrationMode,
+  buildAfrGridAxes,
+  computeSuggestedTrimDeltaPct,
+  evaluateSampleForAfrLog,
+  getCellConfidenceLevel,
+  isScooterCvtEcu,
+} from '../lib/scooterAfHelper';
 
 interface RemapSignalPreviewProps {
   mapData: MapTableData;
   fuelUnit: FuelMixUnit;
   revLimitRpm: number;
+  ecuCode?: string;
   liveTelemetry?: LiveTelemetrySample;
   sensorHistory?: LiveTelemetrySample[];
 }
 
-type PreviewAfrMode = 'COMBINED' | 'LIVE_ONLY' | 'DELTA';
+type PreviewAfrMode = 'COMBINED' | 'LIVE_ONLY' | 'DELTA' | 'SUGGEST';
 
 interface LiveCellStats {
   sumAfr: number;
@@ -36,42 +48,51 @@ function findNearestIdx(bins: number[], value: number): number {
 }
 
 function trimToAfr(trimPct: number): number {
-  return 14.7 / (1 + trimPct / 100);
+  return 14.7 / Math.max(0.25, 1 + trimPct / 100);
 }
 
-export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
+const RemapSignalPreviewInner: React.FC<RemapSignalPreviewProps> = ({
   mapData,
   fuelUnit,
   revLimitRpm,
+  ecuCode,
   liveTelemetry,
   sensorHistory = [],
 }) => {
+  const isScooter = isScooterCvtEcu(ecuCode);
   const [showLegend, setShowLegend] = useState(false);
   const [mode, setMode] = useState<PreviewAfrMode>('COMBINED');
-  const [isHighRes, setIsHighRes] = useState<boolean>(true);
+  const [gridProfile, setGridProfile] = useState<AfrGridProfile>(() =>
+    isScooter ? 'SCOOTER_ESP' : 'HIGH_RES'
+  );
+  const [filters, setFilters] = useState<AfrCollectionFilters>(
+    DEFAULT_SCOOTER_AF_FILTERS
+  );
+  const [o2Mode] = useState<O2CalibrationMode>('NARROWBAND_STOCK');
   const [selectedCoord, setSelectedCoord] = useState<{ r: number; c: number } | null>(null);
   const [liveCells, setLiveCells] = useState<Record<string, LiveCellStats>>({});
   const lastRecordedTsRef = useRef<number>(0);
+  const prevRawSampleRef = useRef<LiveTelemetrySample | null>(null);
+
+  useEffect(() => {
+    if (isScooterCvtEcu(ecuCode)) {
+      setGridProfile('SCOOTER_ESP');
+    }
+  }, [ecuCode]);
 
   const rpmCeiling = Math.max(revLimitRpm || 10500, 8000);
 
-  const cols = useMemo(() => {
-    if (!isHighRes) return mapData.rpmBins;
-    const step = Math.round((rpmCeiling - 1000) / 11 / 50) * 50;
-    return Array.from({ length: 12 }, (_, i) => Math.min(rpmCeiling, 1000 + i * step));
-  }, [isHighRes, mapData.rpmBins, rpmCeiling]);
-
-  const rows = useMemo(() => {
-    if (!isHighRes) return mapData.tpsBins;
-    return [0, 15, 30, 45, 60, 75, 90, 100];
-  }, [isHighRes, mapData.tpsBins]);
+  const { cols, rows } = useMemo(
+    () => buildAfrGridAxes(gridProfile, mapData, revLimitRpm),
+    [gridProfile, mapData, revLimitRpm]
+  );
 
   const targetAfrMatrix = useMemo(() => {
     const srcRows = mapData.fuelTrimPct.length;
     const srcCols = mapData.fuelTrimPct[0]?.length ?? 1;
     return rows.map((tps, rIdx) =>
       cols.map((rpm, cIdx) => {
-        if (!isHighRes) {
+        if (gridProfile === 'MAP_DEFAULT') {
           const trim = mapData.fuelTrimPct[rIdx]?.[cIdx] ?? 0;
           return { trim, targetAfr: trimToAfr(trim) };
         }
@@ -81,50 +102,114 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
         return { trim, targetAfr: trimToAfr(trim) };
       })
     );
-  }, [rows, cols, isHighRes, mapData]);
+  }, [rows, cols, gridProfile, mapData]);
 
-  // Seed recorded AF values from history when resolution changes or on mount
+  // Seed recorded AF values from history when resolution, filters, or O2 mode change
   useEffect(() => {
     const next: Record<string, LiveCellStats> = {};
     let maxTs = 0;
+    let prevSample: LiveTelemetrySample | null = null;
+
     for (const sample of sensorHistory) {
-      if (sample.rpm <= 0 || sample.afr <= 5) continue;
+      const verdict = evaluateSampleForAfrLog(sample, prevSample, filters, o2Mode);
+      if (sample.timestamp > 0) prevSample = sample;
+      if (sample.timestamp > maxTs) maxTs = sample.timestamp;
+      if (!verdict.accept) continue;
+
       const r = findNearestIdx(rows, sample.tpsPct);
       const c = findNearestIdx(cols, sample.rpm);
       const key = `${r}-${c}`;
       const existing = next[key];
       if (!existing) {
         next[key] = {
-          sumAfr: sample.afr,
+          sumAfr: verdict.afr,
           count: 1,
-          lastAfr: sample.afr,
-          minAfr: sample.afr,
-          maxAfr: sample.afr,
+          lastAfr: verdict.afr,
+          minAfr: verdict.afr,
+          maxAfr: verdict.afr,
         };
       } else {
-        existing.sumAfr += sample.afr;
+        existing.sumAfr += verdict.afr;
         existing.count += 1;
-        existing.lastAfr = sample.afr;
-        existing.minAfr = Math.min(existing.minAfr, sample.afr);
-        existing.maxAfr = Math.max(existing.maxAfr, sample.afr);
+        existing.lastAfr = verdict.afr;
+        existing.minAfr = Math.min(existing.minAfr, verdict.afr);
+        existing.maxAfr = Math.max(existing.maxAfr, verdict.afr);
       }
-      if (sample.timestamp > maxTs) maxTs = sample.timestamp;
     }
     setLiveCells(next);
+    prevRawSampleRef.current = prevSample;
     lastRecordedTsRef.current = maxTs;
-  }, [rows, cols]); // intentionally only re-seed when axes dimensions change
+  }, [rows, cols, filters, o2Mode]);
 
-  // Record incoming live telemetry into matching TPS x RPM cell
+  // Incrementally ingest any newly flushed history samples not yet recorded via liveTelemetry
+  useEffect(() => {
+    if (sensorHistory.length === 0) return;
+    const latestTs = sensorHistory[sensorHistory.length - 1]?.timestamp ?? 0;
+    if (latestTs <= lastRecordedTsRef.current) return;
+
+    const additions: Array<{ key: string; afr: number }> = [];
+    for (const sample of sensorHistory) {
+      if (sample.timestamp <= lastRecordedTsRef.current) continue;
+      lastRecordedTsRef.current = sample.timestamp;
+      const verdict = evaluateSampleForAfrLog(
+        sample,
+        prevRawSampleRef.current,
+        filters,
+        o2Mode
+      );
+      prevRawSampleRef.current = sample;
+      if (!verdict.accept) continue;
+      const r = findNearestIdx(rows, sample.tpsPct);
+      const c = findNearestIdx(cols, sample.rpm);
+      additions.push({ key: `${r}-${c}`, afr: verdict.afr });
+    }
+    if (additions.length === 0) return;
+
+    setLiveCells((prev) => {
+      const next = { ...prev };
+      for (const item of additions) {
+        const existing = next[item.key];
+        if (!existing) {
+          next[item.key] = {
+            sumAfr: item.afr,
+            count: 1,
+            lastAfr: item.afr,
+            minAfr: item.afr,
+            maxAfr: item.afr,
+          };
+        } else {
+          next[item.key] = {
+            sumAfr: existing.sumAfr + item.afr,
+            count: existing.count + 1,
+            lastAfr: item.afr,
+            minAfr: Math.min(existing.minAfr, item.afr),
+            maxAfr: Math.max(existing.maxAfr, item.afr),
+          };
+        }
+      }
+      return next;
+    });
+  }, [sensorHistory, rows, cols, filters, o2Mode]);
+
+  // Record incoming live telemetry into matching TPS x RPM cell with scooter filtering
   useEffect(() => {
     if (
       !liveTelemetry ||
-      liveTelemetry.rpm <= 0 ||
-      liveTelemetry.afr <= 5 ||
+      liveTelemetry.timestamp <= 0 ||
       liveTelemetry.timestamp <= lastRecordedTsRef.current
     ) {
       return;
     }
     lastRecordedTsRef.current = liveTelemetry.timestamp;
+    const verdict = evaluateSampleForAfrLog(
+      liveTelemetry,
+      prevRawSampleRef.current,
+      filters,
+      o2Mode
+    );
+    prevRawSampleRef.current = liveTelemetry;
+    if (!verdict.accept) return;
+
     const r = findNearestIdx(rows, liveTelemetry.tpsPct);
     const c = findNearestIdx(cols, liveTelemetry.rpm);
     const key = `${r}-${c}`;
@@ -135,28 +220,28 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
         return {
           ...prev,
           [key]: {
-            sumAfr: liveTelemetry.afr,
+            sumAfr: verdict.afr,
             count: 1,
-            lastAfr: liveTelemetry.afr,
-            minAfr: liveTelemetry.afr,
-            maxAfr: liveTelemetry.afr,
+            lastAfr: verdict.afr,
+            minAfr: verdict.afr,
+            maxAfr: verdict.afr,
           },
         };
       }
       return {
         ...prev,
         [key]: {
-          sumAfr: existing.sumAfr + liveTelemetry.afr,
+          sumAfr: existing.sumAfr + verdict.afr,
           count: existing.count + 1,
-          lastAfr: liveTelemetry.afr,
-          minAfr: Math.min(existing.minAfr, liveTelemetry.afr),
-          maxAfr: Math.max(existing.maxAfr, liveTelemetry.afr),
+          lastAfr: verdict.afr,
+          minAfr: Math.min(existing.minAfr, verdict.afr),
+          maxAfr: Math.max(existing.maxAfr, verdict.afr),
         },
       };
     });
-  }, [liveTelemetry, rows, cols]);
+  }, [liveTelemetry, rows, cols, filters, o2Mode]);
 
-  const isEngineRunning = Boolean(liveTelemetry && liveTelemetry.rpm > 0);
+  const isEngineRunning = Boolean(liveTelemetry && liveTelemetry.afr > 5);
   const activeR = isEngineRunning && liveTelemetry ? findNearestIdx(rows, liveTelemetry.tpsPct) : -1;
   const activeC = isEngineRunning && liveTelemetry ? findNearestIdx(cols, liveTelemetry.rpm) : -1;
 
@@ -164,7 +249,7 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
     if (afrVal === null) {
       return 'bg-[#0D0F14] text-neutral-600 border-[#1E232D]';
     }
-    if (mode === 'DELTA' && deltaVal !== null) {
+    if ((mode === 'DELTA' || mode === 'SUGGEST') && deltaVal !== null) {
       if (Math.abs(deltaVal) <= 0.25) return 'bg-emerald-600/35 text-emerald-200 border-emerald-500/45';
       if (deltaVal < -0.25) return 'bg-blue-600/30 text-blue-200 border-blue-500/40';
       return 'bg-amber-600/35 text-amber-200 border-amber-500/45';
@@ -194,13 +279,13 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
   return (
     <div className="space-y-4">
       {/* 1. Real-Time AF Table (แทนที่กราฟแปลงสัญญาณ) */}
-      <section className="rounded-2xl border border-cyan-500/40 bg-[#12141A] p-3 sm:p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E232D] pb-3">
+      <section className="rounded-2xl border border-emerald-500/30 carbon-panel p-3 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-500/15 pb-3">
           <div className="flex items-center gap-2.5">
-            <Table2 className="h-4 w-4 text-cyan-400 shrink-0" />
+            <Table2 className="h-4 w-4 text-emerald-400 shrink-0" />
             <div>
               <h3 className="font-display text-base font-bold text-white">
-                ตารางเอเอฟเรียลไทม์ (Real-Time {fuelUnit} Table)
+                ตารางเอเอฟเรียลไทม์ ({gridProfile === 'SCOOTER_ESP' ? 'Lead / Giorno eSP+ CVT' : fuelUnit} Table)
               </h3>
               <p className="text-xs text-neutral-400 font-mono-num">
                 {isEngineRunning && liveTelemetry
@@ -211,13 +296,13 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div className="flex items-center rounded-lg border border-[#252A34] bg-[#0A0B0E] p-0.5">
+            <div className="flex flex-wrap items-center rounded-lg border border-emerald-500/20 bg-[#040906]/90 p-0.5">
               <button
                 type="button"
                 onClick={() => setMode('COMBINED')}
-                className={`rounded-md px-2.5 py-1.5 font-semibold transition-colors ${
+                className={`rounded-md px-2.5 py-1.5 font-semibold transition-colors whitespace-nowrap ${
                   mode === 'COMBINED'
-                    ? 'bg-cyan-500 text-[#0A0B0E]'
+                    ? 'bg-emerald-500 text-[#04110A]'
                     : 'text-neutral-400 hover:text-white'
                 }`}
               >
@@ -226,9 +311,9 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
               <button
                 type="button"
                 onClick={() => setMode('LIVE_ONLY')}
-                className={`rounded-md px-2.5 py-1.5 font-semibold transition-colors ${
+                className={`rounded-md px-2.5 py-1.5 font-semibold transition-colors whitespace-nowrap ${
                   mode === 'LIVE_ONLY'
-                    ? 'bg-emerald-500 text-[#0A0B0E]'
+                    ? 'bg-emerald-400 text-[#04110A]'
                     : 'text-neutral-400 hover:text-white'
                 }`}
               >
@@ -237,7 +322,7 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
               <button
                 type="button"
                 onClick={() => setMode('DELTA')}
-                className={`rounded-md px-2.5 py-1.5 font-semibold transition-colors ${
+                className={`rounded-md px-2.5 py-1.5 font-semibold transition-colors whitespace-nowrap ${
                   mode === 'DELTA'
                     ? 'bg-amber-500 text-[#0A0B0E]'
                     : 'text-neutral-400 hover:text-white'
@@ -245,19 +330,29 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
               >
                 ต่างจากเป้า (Δ)
               </button>
+              <button
+                type="button"
+                onClick={() => setMode('SUGGEST')}
+                className={`rounded-md px-2.5 py-1.5 font-semibold transition-colors whitespace-nowrap ${
+                  mode === 'SUGGEST'
+                    ? 'bg-cyan-400 text-[#04110A]'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                แนะนำปรับ (%)
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsHighRes((v) => !v)}
-              className={`rounded-lg border px-3 py-1.5 font-semibold transition-colors ${
-                isHighRes
-                  ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
-                  : 'border-[#252A34] bg-[#0A0B0E] text-neutral-300 hover:text-white'
-              }`}
+            <select
+              aria-label="เลือกรูปแบบช่องรอบและคันเร่ง"
+              value={gridProfile}
+              onChange={(e) => setGridProfile(e.target.value as AfrGridProfile)}
+              className="rounded-lg border border-emerald-500/35 bg-[#040906]/90 px-2.5 py-1.5 font-semibold text-emerald-200 focus:border-emerald-400 focus:outline-none"
             >
-              {isHighRes ? 'เต็มตาราง 12×8' : 'ย่อ 7×5'}
-            </button>
+              <option value="SCOOTER_ESP">Lead / Giorno CVT (12×8)</option>
+              <option value="HIGH_RES">เต็มตาราง (12×8)</option>
+              <option value="MAP_DEFAULT">ย่อตามตาราง (7×5)</option>
+            </select>
 
             <button
               type="button"
@@ -265,7 +360,7 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
                 setLiveCells({});
                 lastRecordedTsRef.current = liveTelemetry?.timestamp ?? 0;
               }}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#252A34] bg-[#0A0B0E] px-2.5 py-1.5 font-semibold text-neutral-300 hover:border-red-500/40 hover:text-red-300 transition-colors"
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/20 bg-[#040906]/90 px-2.5 py-1.5 font-semibold text-neutral-300 hover:border-red-500/40 hover:text-red-300 transition-colors"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>ล้างค่าสด</span>
@@ -273,20 +368,71 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
           </div>
         </div>
 
+        {/* Filter Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/15 pb-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-neutral-400 font-semibold mr-1">กรองค่า:</span>
+            <button
+              type="button"
+              onClick={() =>
+                setFilters((f) => ({ ...f, filterDecelFuelCut: !f.filterDecelFuelCut }))
+              }
+              className={`rounded-lg border px-2.5 py-1 font-semibold transition-colors whitespace-nowrap ${
+                filters.filterDecelFuelCut
+                  ? 'border-emerald-400/60 bg-emerald-500/18 text-emerald-200'
+                  : 'border-emerald-500/20 bg-[#040906]/85 text-neutral-400 hover:text-white'
+              }`}
+            >
+              ตัดยกคันเร่ง
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilters((f) => ({ ...f, filterColdEct: !f.filterColdEct }))}
+              className={`rounded-lg border px-2.5 py-1 font-semibold transition-colors whitespace-nowrap ${
+                filters.filterColdEct
+                  ? 'border-emerald-400/60 bg-emerald-500/18 text-emerald-200'
+                  : 'border-emerald-500/20 bg-[#040906]/85 text-neutral-400 hover:text-white'
+              }`}
+            >
+              รอร้อน ≥65°C
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setFilters((f) => ({ ...f, filterTransientTps: !f.filterTransientTps }))
+              }
+              className={`rounded-lg border px-2.5 py-1 font-semibold transition-colors whitespace-nowrap ${
+                filters.filterTransientTps
+                  ? 'border-emerald-400/60 bg-emerald-500/18 text-emerald-200'
+                  : 'border-emerald-500/20 bg-[#040906]/85 text-neutral-400 hover:text-white'
+              }`}
+            >
+              กรองคันเร่งกระชาก
+            </button>
+          </div>
+
+          <span className="rounded-lg border border-emerald-500/25 bg-[#040906]/90 px-2.5 py-1 text-xs font-semibold text-emerald-200 whitespace-nowrap">
+            O2 พื้นฐานติดรถ (0–1V)
+          </span>
+        </div>
+
         {/* Real-Time AF Grid */}
-        <div className="w-full overflow-x-auto rounded-xl border border-[#1E232D] bg-[#0B0D12]">
-          <table className="w-full table-fixed border-collapse font-mono-num text-[11px] sm:text-xs">
+        <div
+          data-hscroll="true"
+          className="w-full overflow-x-auto rounded-xl border border-emerald-500/20 bg-[#040906]/90"
+        >
+          <table className="w-full table-fixed border-collapse font-mono-num tabular-nums text-[11px] sm:text-xs">
             <thead>
-              <tr className="border-b border-[#252A34] bg-[#141720]">
-                <th className="w-[72px] sm:w-[88px] p-2 text-left text-neutral-400 font-semibold border-r border-[#252A34] whitespace-nowrap">
+              <tr className="border-b border-emerald-500/20 bg-[#07130D]">
+                <th className="w-[72px] sm:w-[88px] p-2 text-left text-neutral-400 font-semibold border-r border-emerald-500/20 whitespace-nowrap">
                   TPS\RPM
                 </th>
                 {cols.map((rpm, cIdx) => (
                   <th
                     key={cIdx}
-                    className={`p-1.5 text-center border-r border-[#252A34]/60 last:border-r-0 min-w-[48px] ${
+                    className={`p-1.5 text-center border-r border-emerald-500/15 last:border-r-0 min-w-[48px] ${
                       cIdx === activeC
-                        ? 'bg-cyan-500/15 text-cyan-300 font-bold'
+                        ? 'bg-emerald-500/20 text-emerald-300 font-bold'
                         : 'text-neutral-300 font-semibold'
                     }`}
                   >
@@ -297,12 +443,12 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
             </thead>
             <tbody>
               {rows.map((tps, rIdx) => (
-                <tr key={rIdx} className="border-b border-[#1E232D] last:border-b-0">
+                <tr key={rIdx} className="border-b border-emerald-500/15 last:border-b-0">
                   <td
-                    className={`p-2.5 font-semibold border-r border-[#252A34] whitespace-nowrap ${
+                    className={`p-2.5 font-semibold border-r border-emerald-500/20 whitespace-nowrap ${
                       rIdx === activeR
-                        ? 'bg-cyan-500/15 text-cyan-300'
-                        : 'bg-[#141720] text-neutral-300'
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-[#07130D] text-neutral-300'
                     }`}
                   >
                     {tps}% TPS
@@ -315,13 +461,24 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
                     const isSelected = selectedCoord?.r === rIdx && selectedCoord?.c === cIdx;
 
                     const liveAvgAfr = stats ? stats.sumAfr / stats.count : null;
-                    const liveOrCurrentAfr =
+                    const liveCalibratedAfr =
                       isLiveCell && liveTelemetry && liveTelemetry.afr > 5
-                        ? liveTelemetry.afr
-                        : liveAvgAfr;
+                        ? evaluateSampleForAfrLog(
+                            liveTelemetry,
+                            prevRawSampleRef.current,
+                            {
+                              filterColdEct: false,
+                              filterDecelFuelCut: false,
+                              filterTransientTps: false,
+                            },
+                            o2Mode
+                          ).afr
+                        : null;
+                    const liveOrCurrentAfr = liveAvgAfr ?? liveCalibratedAfr;
 
                     const deltaVal =
                       liveOrCurrentAfr !== null ? liveOrCurrentAfr - mapCell.targetAfr : null;
+                    const confidence = stats ? getCellConfidenceLevel(stats.count) : null;
 
                     let displayText = '--';
                     let subText = '';
@@ -330,7 +487,11 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
                     if (mode === 'COMBINED') {
                       if (liveOrCurrentAfr !== null) {
                         displayText = formatCellAfr(liveOrCurrentAfr);
-                        subText = isLiveCell ? 'สด' : `เป้า ${formatCellAfr(mapCell.targetAfr)}`;
+                        subText = isLiveCell
+                          ? 'สด'
+                          : stats
+                          ? `n=${stats.count}${confidence === 'HIGH' ? '★' : ''}`
+                          : `เป้า ${formatCellAfr(mapCell.targetAfr)}`;
                         cellBg = getCellStyle(liveOrCurrentAfr, deltaVal, false);
                       } else {
                         displayText = formatCellAfr(mapCell.targetAfr);
@@ -340,7 +501,23 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
                     } else if (mode === 'LIVE_ONLY') {
                       if (liveOrCurrentAfr !== null) {
                         displayText = formatCellAfr(liveOrCurrentAfr);
-                        subText = stats ? `n=${stats.count}` : 'สด';
+                        subText = stats
+                          ? `n=${stats.count}${confidence === 'HIGH' ? '★' : ''}`
+                          : 'สด';
+                        cellBg = getCellStyle(liveOrCurrentAfr, deltaVal, false);
+                      } else {
+                        displayText = '--';
+                        subText = `เป้า ${formatCellAfr(mapCell.targetAfr)}`;
+                        cellBg = getCellStyle(null, null, false);
+                      }
+                    } else if (mode === 'SUGGEST') {
+                      if (liveOrCurrentAfr !== null) {
+                        const sDelta = computeSuggestedTrimDeltaPct(
+                          liveOrCurrentAfr,
+                          mapCell.targetAfr
+                        );
+                        displayText = `${sDelta > 0 ? `+${sDelta}` : sDelta}%`;
+                        subText = formatCellAfr(liveOrCurrentAfr);
                         cellBg = getCellStyle(liveOrCurrentAfr, deltaVal, false);
                       } else {
                         displayText = '--';
@@ -366,7 +543,7 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
                       <td
                         key={cIdx}
                         onClick={() => setSelectedCoord({ r: rIdx, c: cIdx })}
-                        className={`cursor-pointer border-r border-[#1E232D] last:border-r-0 p-1.5 text-center transition-colors ${cellBg} ${
+                        className={`cursor-pointer border-r border-[#1E232D] last:border-r-0 p-1.5 text-center ${cellBg} ${
                           isLiveCell
                             ? 'ring-2 ring-cyan-400 ring-inset font-bold'
                             : isSelected
@@ -388,7 +565,7 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
         </div>
 
         {/* Selected Cell Detail Line */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono-num text-neutral-300">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono-num tabular-nums text-neutral-300">
           <div>
             {inspectedCoord && inspectedMap ? (
               <span>
@@ -398,6 +575,16 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
                 {inspectedStats && (
                   <>
                     {' · '}วัดได้จริงเฉลี่ย: <strong className="text-emerald-300">{formatFuelValue(inspectedStats.sumAfr / inspectedStats.count, fuelUnit)}</strong>
+                    {' · '}แนะนำปรับ:{' '}
+                    <strong className="text-cyan-300">
+                      {(() => {
+                        const d = computeSuggestedTrimDeltaPct(
+                          inspectedStats.sumAfr / inspectedStats.count,
+                          inspectedMap.targetAfr
+                        );
+                        return `${d > 0 ? `+${d}` : d}%`;
+                      })()}
+                    </strong>
                     {' · '}({inspectedStats.count} ครั้ง)
                   </>
                 )}
@@ -415,11 +602,11 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
       </section>
 
       {/* 2. Table Color Legend ("คำอธิบายแต่ละสี ทุกตาราง") */}
-      <section className="rounded-2xl border border-[#252A34] bg-[#12141A] overflow-hidden">
+      <section className="rounded-2xl border border-emerald-500/20 carbon-panel overflow-hidden">
         <button
           type="button"
           onClick={() => setShowLegend((v) => !v)}
-          className="flex w-full items-center justify-between p-4 text-left font-semibold text-white hover:bg-[#161922] transition-colors"
+          className="flex w-full items-center justify-between p-4 text-left font-semibold text-white hover:bg-emerald-950/40 transition-colors"
         >
           <div className="flex items-center gap-2.5 text-xs sm:text-sm">
             <HelpCircle className="h-4 w-4 text-amber-400 shrink-0" />
@@ -432,7 +619,7 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
         </button>
 
         {showLegend && (
-          <div className="border-t border-[#252A34] p-5 space-y-5 text-xs bg-[#0D0F14]">
+          <div className="border-t border-emerald-500/20 p-5 space-y-5 text-xs bg-[#040906]/85">
             {/* Table 1: Fuel Trim & AFR Target */}
             <div className="space-y-2">
               <h4 className="font-semibold text-cyan-300">1. ตารางน้ำมันหลัก และเป้าหมาย AFR (Fuel Trim &amp; Target AFR)</h4>
@@ -522,3 +709,5 @@ export const RemapSignalPreview: React.FC<RemapSignalPreviewProps> = ({
     </div>
   );
 };
+
+export const RemapSignalPreview = React.memo(RemapSignalPreviewInner);

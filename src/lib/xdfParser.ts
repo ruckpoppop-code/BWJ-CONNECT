@@ -427,6 +427,9 @@ export function writeXdfTableCell(
 ): void {
   const z = table.zAxis.embedded;
   if (!z) return;
+  const rows = Math.max(1, table.yAxis?.indexCount ?? z.rows);
+  const cols = Math.max(1, table.xAxis?.indexCount ?? z.cols);
+  if (row < 0 || col < 0 || row >= rows || col >= cols) return;
   const rowStepBytes = Math.max(1, Math.round(z.majorStrideBits / 8));
   const colStepBytes = Math.max(1, Math.round(z.minorStrideBits / 8));
   const cellAddr = z.address + row * rowStepBytes + col * colStepBytes;

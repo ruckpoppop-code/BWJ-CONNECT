@@ -29,8 +29,8 @@ export class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#0A0B0E] text-[#F3F4F6] flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-2xl border border-red-500/40 bg-[#12141A] p-6 space-y-4 text-center">
+        <div className="min-h-screen carbon-black-surface text-[#F3F4F6] flex items-center justify-center p-4">
+          <div className="max-w-md w-full rounded-2xl border border-red-500/40 carbon-panel p-6 space-y-4 text-center">
             <AlertTriangle className="h-10 w-10 text-red-400 mx-auto" />
             <h1 className="font-display text-lg font-bold text-white">
               ระบบตรวจพบข้อผิดพลาดชั่วคราว
@@ -41,7 +41,7 @@ export class ErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 text-xs font-bold text-[#0A0B0E] hover:bg-cyan-400 transition-colors"
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-xs font-bold text-[#04110A] hover:bg-emerald-400 transition-colors"
             >
               <RotateCw className="h-4 w-4" />
               <span>โหลดหน้าใหม่</span>

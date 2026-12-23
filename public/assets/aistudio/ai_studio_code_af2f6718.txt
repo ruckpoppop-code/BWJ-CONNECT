@@ -1,0 +1,283 @@
+@Volatile
+private var abort: Boolean = false
+private var hasError: Boolean = false
+
+var ecmId: String = ""
+    private set
+var flashCount: Int = 0
+    private set
+var ecuType: Int = 0
+    private set
+private var keepAlive: ByteArray? = null
+
+data class AttachResult(
+    val ecmId: String,
+    val flashCount: Int,
+    val isRecovery: Boolean
+)
+
+fun abortFlash() {
+    abort = true
+}
+
+private fun emitError(msg: String) {
+    hasError = true
+    onError(msg)
+}
+
+private fun b(vararg ints: Int): ByteArray =
+    ByteArray(ints.size) { i -> (ints[i] and 0xFF).toByte() }
+
+private fun u8(byte: Byte): Int = byte.toInt() and 0xFF
+
+private fun u8eq(a: ByteArray, c: ByteArray): Boolean = a.contentEquals(c)
+
+private suspend fun doInit(): Boolean {
+    return try {
+        link.setBreak(true)
+        delay(70)
+        link.setBreak(false)
+        link.purge()
+        delay(130)
+
+        link.clearRx()
+        link.write(b(254, 4, 114, 140)) // FE 04 72 8C
+        delay(100)
+        if (link.getRxBytes().size >= 4) return true
+
+        link.clearRx()
+        link.write(b(114, 5, 0, 240, 153)) // 72 05 00 F0 99
+        val t0 = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t0 < 800) {
+            if (link.getRxBytes().size >= 7) return true
+            delay(5)
+        }
+        link.getRxBytes().size >= 5
+    } catch (_: Exception) {
+        false
+    }
+}
+
+private suspend fun sendCmd(
+    cmd: ByteArray,
+    echoLen: Int = 0,
+    preDelay: Long = 0,
+    timeoutMs: Long = 0
+): ByteArray? {
+    if (!link.isOpen) return null
+    val effectiveEcho = if (echoLen == 0) cmd.size else echoLen
+    val timeout = if (timeoutMs > 0) timeoutMs else 50L + effectiveEcho * 2L
+
+    link.purge()
+    try {
+        val toWrite = if (effectiveEcho < cmd.size) cmd.copyOfRange(0, effectiveEcho) else cmd
+        link.write(toWrite)
+    } catch (_: Exception) {
+        return null
+    }
+
+    if (preDelay > 0) delay(preDelay)
+    val start = System.currentTimeMillis()
+    var replyLen = 0
+
+    while (true) {
+        if (System.currentTimeMillis() - start >= timeout) {
+            link.purge()
+            return null
+        }
+        val rx = link.getRxBytes()
+        val total = rx.size
+        if (total >= effectiveEcho + 2 && replyLen == 0) {
+            replyLen = u8(rx[effectiveEcho + 1])
+            if (replyLen == 0 || replyLen > 200) {
+                link.purge()
+                return null
+            }
+        }
+        if (replyLen > 0 && total - effectiveEcho == replyLen) {
+            val reply = rx.copyOfRange(total - replyLen, total)
+            if (!validateChecksum(reply, replyLen)) {
+                link.purge()
+                return null
+            }
+            link.purge()
+            return reply
+        }
+        delay(1)
+    }
+}
+
+private fun validateChecksum(buf: ByteArray, len: Int): Boolean {
+    var s = 0
+    for (i in 0 until len) s += u8(buf[i])
+    return (s and 0xFF) == 0
+}
+
+private fun csHonda(buf: ByteArray, len: Int, start: Int = 0): Byte {
+    var s = 0
+    var i = start
+    while (i < start + len && i < buf.size) {
+        s += u8(buf[i])
+        i++
+    }
+    return (((255 - s) + 1) and 0xFF).toByte()
+}
+
+private fun cs8(buf: ByteArray, len: Int, start: Int = 0): Byte {
+    var s = 0
+    var i = start
+    while (i < start + len && i < buf.size) {
+        s += u8(buf[i])
+        i++
+    }
+    return ((255 - ((s - 1) shr 8 and 0xFF)) and 0xFF).toByte()
+}
+
+// --- คำนวณ Checksum อัตโนมัติก่อนเขียน ---
+private fun keihinAutoChecksum(bin: ByteArray, off: Int): ByteArray {
+    val bb = bin.copyOf()
+    val n = bb.size
+    var s = 0
+    if (off != 0) {
+        for (i in 0 until off) s = (s + u8(bb[i])) and 0xFF
+        for (i in off + 1 until n) s = (s + u8(bb[i])) and 0xFF
+        bb[off] = ((256 - s) and 0xFF).toByte()
+    } else {
+        for (i in 0 until n - 1) s = (s + u8(bb[i])) and 0xFF
+        bb[off] = ((256 - s) and 0xFF).toByte()
+    }
+    return bb
+}
+
+private fun shindengenAutoChecksum(bin: ByteArray): ByteArray {
+    val bb = bin.copyOf()
+    val n = bb.size
+    val sig = byteArrayOf(17, 18, 19, 20, 21, 21, 23)
+    var at = -1
+
+    for (i in 0..n - sig.size) {
+        var ok = true
+        for (j in sig.indices) {
+            if (bb[i + j] != sig[j]) {
+                ok = false
+                break
+            }
+        }
+        if (ok) {
+            at = i
+            break
+        }
+    }
+    if (at < 0) return bb
+    val start = at + sig.size
+
+    for (i in start until n - 6) {
+        if (u8(bb[i]) == 208 && u8(bb[i + 1]) == 7) {
+            val base = i + 6
+            if (base >= 4) {
+                var s1 = 0L
+                for (k in 0 until base - 4 step 4) {
+                    val word = (u8(bb[k]).toLong() shl 8) or
+                            (u8(bb[k + 1]).toLong() shl 16) or
+                            (u8(bb[k + 2]).toLong() shl 24) or
+                            u8(bb[k + 3]).toLong()
+                    s1 = (s1 + word) and 0xFFFFFFFFL
+                }
+                var s2 = 0L
+                for (k in base + 3 until n - 4 step 4) {
+                    val word = (u8(bb[k]).toLong() shl 8) or
+                            (u8(bb[k + 1]).toLong() shl 16) or
+                            (u8(bb[k + 2]).toLong() shl 24) or
+                            u8(bb[k + 3]).toLong()
+                    s2 = (s2 + word) and 0xFFFFFFFFL
+                }
+                val cs = ((4294967296L - (s1 + s2)) and 0xFFFFFFFFL)
+                bb[base - 4] = (cs and 0xFF).toByte()
+                bb[base - 3] = ((cs shr 8) and 0xFF).toByte()
+                bb[base - 2] = ((cs shr 16) and 0xFF).toByte()
+                bb[base - 1] = ((cs shr 24) and 0xFF).toByte()
+            }
+            break
+        }
+    }
+    return bb
+}
+
+// --- สูตรคำนวณ Seed-Key (Shindengen) ---
+private data class KeyResult(val success: Boolean, val keyHigh: Int, val keyLow: Int)
+
+private fun shindengenWriteKey(bin: ByteArray, sh: Int, sl: Int): KeyResult {
+    val n = bin.size
+    val seed = ((sh and 0xFF) shl 8) or (sl and 0xFF)
+    val sig = byteArrayOf(17, 18, 19, 20, 21, 21, 23)
+
+    for (i in 0..n - sig.size) {
+        var ok = true
+        for (j in sig.indices) {
+            if (bin[i + j] != sig[j]) {
+                ok = false
+                break
+            }
+        }
+        if (!ok) continue
+        var p = i + sig.size
+        while (p < n - 10) {
+            if (u8(bin[p + 8]) == 238 && (u8(bin[p + 9]) == 0 || u8(bin[p + 9]) == 255)) {
+                val a = (u8(bin[p + 1]) shl 8) or u8(bin[p])
+                val bb2 = (u8(bin[p + 3]) shl 8) or u8(bin[p + 2])
+                val cc = (u8(bin[p + 5]) shl 8) or u8(bin[p + 4])
+                val k = (bb2 * ((seed + a) and 0xFFFF)) and 0xFFFF
+                val r = if (cc > 0) (k + (seed % cc)) and 0xFFFF else (k + seed) and 0xFFFF
+                return KeyResult(true, (r shr 8) and 0xFF, r and 0xFF)
+            }
+            p++
+        }
+    }
+    return KeyResult(false, 0, 0)
+}
+
+private fun shindengenRecoveryKey(bin: ByteArray, sh: Int, sl: Int): KeyResult {
+    val n = bin.size
+    val seed = ((sh and 0xFF) shl 8) or (sl and 0xFF)
+    val sig = byteArrayOf(145.toByte(), 145.toByte(), 13, 0, 158.toByte(), 141.toByte())
+
+    for (i in 0..n - sig.size - 6) {
+        var ok = true
+        for (j in sig.indices) {
+            if (bin[i + 6 + j] != sig[j]) {
+                ok = false
+                break
+            }
+        }
+        if (!ok) continue
+        val a = (u8(bin[i + 1]) shl 8) or u8(bin[i])
+        val bb2 = (u8(bin[i + 3]) shl 8) or u8(bin[i + 2])
+        val cc = (u8(bin[i + 5]) shl 8) or u8(bin[i + 4])
+        val k = (bb2 * ((seed + a) and 0xFFFF)) and 0xFFFF
+        val r = if (cc > 0) (k + (seed % cc)) and 0xFFFF else (k + seed) and 0xFFFF
+        return KeyResult(true, (r shr 8) and 0xFF, r and 0xFF)
+    }
+    return KeyResult(false, 0, 0)
+}
+
+// --- 1. เชื่อมต่อและอ่านข้อมูล ECM ---
+suspend fun attachAndReadInfo(presetEcmId: String? = null): AttachResult? {
+    try {
+        if (!link.isOpen) {
+            emitError("ยังไม่เชื่อมต่อ")
+            return null
+        }
+        onStatus("Init ECM...")
+        var ok = doInit()
+        if (!ok) {
+            onStatus("ลองใหม่...")
+            delay(400)
+            ok = doInit()
+        }
+        if (!ok) {
+            emitError("เชื่อมต่อ ECM ไม่ได้")
+            return null
+        }
+        onStatus("อ่านข้อมูล ECM...")
+        sendCmd(b(254, 4, 114, 140))
+        val ka = sendCmd(b(114, 5, 0, 240, 153))

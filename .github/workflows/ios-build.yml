@@ -1,0 +1,95 @@
+name: Build iOS (IPA)
+on:
+  workflow_dispatch:
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies & Capacitor iOS BLE
+        run: |
+          npm install --legacy-peer-deps
+          npm install @capacitor/core @capacitor/cli @capacitor/ios @capacitor-community/bluetooth-le --legacy-peer-deps
+      - name: Wire native iOS BleClient bridge
+        run: |
+          cat << 'EOF' > src/nativeIosBle.ts
+          import { Capacitor } from '@capacitor/core';
+          import { BleClient } from '@capacitor-community/bluetooth-le';
+
+          if (Capacitor.isNativePlatform()) {
+            (window as Window & { BwjNativeBle?: typeof BleClient }).BwjNativeBle = BleClient;
+          }
+          EOF
+          node -e '
+            const fs = require("fs");
+            const p = "src/main.tsx";
+            const src = fs.readFileSync(p, "utf8");
+            if (!src.includes("./nativeIosBle")) {
+              fs.writeFileSync(p, "import \"./nativeIosBle\";\n" + src, "utf8");
+            }
+          '
+      - name: Build web assets & prepare iOS project
+        run: |
+          npm run build
+          rm -f capacitor.config.ts
+          echo '{"appId":"com.bwj.remap","appName":"BWJ reMAP","webDir":"dist"}' > capacitor.config.json
+          npx cap add ios
+          python3 - << 'PY'
+          import plistlib
+          from pathlib import Path
+
+          plist_path = Path("ios/App/App/Info.plist")
+          with plist_path.open("rb") as f:
+              data = plistlib.load(f)
+
+          data["NSBluetoothAlwaysUsageDescription"] = "ใช้เชื่อมต่อ Bluetooth (BLE) กับบอร์ด ESP32 K-Line เพื่อจูนและอ่านค่าจากกล่อง ECU"
+          data["NSBluetoothPeripheralUsageDescription"] = "ใช้เชื่อมต่ออุปกรณ์ Bluetooth (BLE) สำหรับงานรีแมปและวินิจฉัยกล่อง ECU"
+          data["NSLocalNetworkUsageDescription"] = "ใช้เชื่อมต่อ Wi-Fi ภายในกับบอร์ด ESP32 (192.168.4.1) สำหรับจูนและอ่านค่าแบบไร้สาย"
+
+          ats = data.get("NSAppTransportSecurity")
+          if not isinstance(ats, dict):
+              ats = {}
+          ats["NSAllowsArbitraryLoads"] = True
+          ats["NSAllowsLocalNetworking"] = True
+          data["NSAppTransportSecurity"] = ats
+
+          with plist_path.open("wb") as f:
+              plistlib.dump(data, f)
+          PY
+          npx cap sync ios
+      - name: Build unsigned iOS app & package IPA
+        run: |
+          if [ -d "ios/App/App.xcworkspace" ]; then
+            xcodebuild \
+              -workspace ios/App/App.xcworkspace \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build/ios \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              build
+          else
+            xcodebuild \
+              -project ios/App/App.xcodeproj \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build/ios \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              build
+          fi
+          rm -rf Payload BWJ-reMAP-unsigned.ipa
+          mkdir -p Payload
+          cp -r build/ios/Build/Products/Release-iphoneos/App.app Payload/App.app
+          zip -qr BWJ-reMAP-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BWJ-reMAP-iOS-unsigned-ipa
+          path: BWJ-reMAP-unsigned.ipa
