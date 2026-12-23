@@ -9,10 +9,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: oven-sh/setup-bun@v2
       - name: Install dependencies & Capacitor iOS BLE
         run: |
-          npm install --legacy-peer-deps
-          npm install @capacitor/core @capacitor/cli @capacitor/ios @capacitor-community/bluetooth-le --legacy-peer-deps
+          bun install --frozen-lockfile || bun install
+          npm install @capacitor/core @capacitor/cli @capacitor/ios @capacitor-community/bluetooth-le --no-save --legacy-peer-deps
       - name: Wire native iOS BleClient bridge
         run: |
           cat << 'EOF' > src/nativeIosBle.ts
@@ -33,7 +34,7 @@ jobs:
           '
       - name: Build web assets & prepare iOS project
         run: |
-          npm run build
+          bun run build
           rm -f capacitor.config.ts
           echo '{"appId":"com.bwj.remap","appName":"BWJ reMAP","webDir":"dist"}' > capacitor.config.json
           npx cap add ios
