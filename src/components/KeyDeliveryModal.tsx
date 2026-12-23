@@ -20,6 +20,8 @@ import { AccessCodeRecord, buildKeyMagicLink } from '../lib/accessClient';
 interface KeyDeliveryModalProps {
   codeRecord: AccessCodeRecord | null;
   shareUrl: string;
+  apkDownloadUrl?: string;
+  iosInstallUrl?: string;
   onClose: () => void;
   onMarkSent: (code: string, channel: string) => Promise<void>;
 }
@@ -27,6 +29,8 @@ interface KeyDeliveryModalProps {
 export const KeyDeliveryModal: React.FC<KeyDeliveryModalProps> = ({
   codeRecord,
   shareUrl,
+  apkDownloadUrl = '',
+  iosInstallUrl = '',
   onClose,
   onMarkSent,
 }) => {
@@ -50,6 +54,14 @@ export const KeyDeliveryModal: React.FC<KeyDeliveryModalProps> = ({
         ``,
         `👉 กดลิงก์นี้เพื่อเข้าใช้งานทันที (ไม่ต้องกรอกรหัสเอง):`,
         magicLink,
+        ...(apkDownloadUrl
+          ? [
+              ``,
+              `📦 โหลด/อัปเดตแอป Android (.APK กดติดตั้งทับตัวเก่าได้ทันที):`,
+              apkDownloadUrl,
+            ]
+          : []),
+        ...(iosInstallUrl ? [``, `📱 ติดตั้ง iPhone / iPad (iOS):`, iosInstallUrl] : []),
         ``,
         `📲 วิธีติดตั้งลงมือถือ: เปิดลิงก์ด้วย Chrome (Android) หรือ Safari (iPhone) แล้วกดปุ่ม "ติดตั้งแอปลงมือถือ"`,
         `⏳ ระบบจะเริ่มนับเวลา ${codeRecord.planDays} วัน เมื่อกดเข้าใช้งานครั้งแรก`,
@@ -58,8 +70,9 @@ export const KeyDeliveryModal: React.FC<KeyDeliveryModalProps> = ({
     return [
       `🔑 คีย์ BWJ REMAP (${codeRecord.planDays} วัน): ${codeRecord.code}`,
       `กดลิงก์เข้าแอปทันที: ${magicLink}`,
+      ...(apkDownloadUrl ? [`โหลด/อัปเดต APK: ${apkDownloadUrl}`] : []),
     ].join('\n');
-  }, [codeRecord, includeGuide, magicLink]);
+  }, [apkDownloadUrl, codeRecord, includeGuide, iosInstallUrl, magicLink]);
 
   useEffect(() => {
     if (!magicLink) {
@@ -262,6 +275,33 @@ export const KeyDeliveryModal: React.FC<KeyDeliveryModalProps> = ({
                   </button>
                 </div>
               </div>
+
+              {apkDownloadUrl && (
+                <div>
+                  <span className="text-[11px] text-neutral-400 block mb-1">
+                    ลิงก์โหลด / อัปเดตแอป Android (.APK ทับตัวเก่าได้)
+                  </span>
+                  <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-[#07130D] px-2.5 py-2">
+                    <Download className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                    <code className="font-mono-num text-[11px] text-emerald-200 truncate flex-1 select-all">
+                      {apkDownloadUrl}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopy(
+                          apkDownloadUrl,
+                          'apk-link',
+                          'คัดลอกลิงก์โหลด/อัปเดต APK แล้ว'
+                        )
+                      }
+                      className="shrink-0 rounded bg-emerald-500/20 hover:bg-emerald-500/30 px-2 py-1 text-[10px] font-bold text-emerald-200"
+                    >
+                      {copiedId === 'apk-link' ? 'คัดลอกแล้ว' : 'คัดลอก APK'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {codeRecord.sentAtMs && (
                 <p className="text-[11px] text-emerald-300 flex items-center gap-1.5">

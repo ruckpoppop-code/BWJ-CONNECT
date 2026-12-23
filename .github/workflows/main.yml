@@ -1,5 +1,13 @@
 name: Build APK
-on: [push, workflow_dispatch]
+on:
+  push:
+    tags-ignore:
+      - '**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,6 +21,11 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+      - name: Cache Android Debug Keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: bwj-android-debug-keystore-v1
       - name: Build Web and APK
         run: |
           bun install
@@ -45,12 +58,48 @@ jobs:
               xml = xml.replace("</manifest>", "    " + missing.join("\n    ") + "\n</manifest>");
             }
             fs.writeFileSync(p, xml, "utf8");
+
+            const gp = "android/app/build.gradle";
+            if (fs.existsSync(gp)) {
+              let g = fs.readFileSync(gp, "utf8");
+              const vc = Math.max(2, Number(process.env.GITHUB_RUN_NUMBER || 2) + 10);
+              g = g.replace(/versionCode\s+\d+/, "versionCode " + vc);
+              g = g.replace(/versionName\s+"[^"]+"/, "versionName \"1.0." + vc + "\"");
+              fs.writeFileSync(gp, g, "utf8");
+            }
           '
           npx cap sync android
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
+          cd ..
+          cp android/app/build/outputs/apk/debug/app-debug.apk BWJ-reMAP.apk
       - uses: actions/upload-artifact@v4
         with:
           name: app-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: BWJ-reMAP.apk
+      - name: Update latest release tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f latest
+          git push origin refs/tags/latest --force
+      - name: Publish Public APK Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: BWJ reMAP Android APK (Latest)
+          body: |
+            ลิงก์ดาวน์โหลดและอัปเดตทับตัวเก่า (Android APK):
+            https://github.com/${{ github.repository }}/releases/latest/download/BWJ-reMAP.apk
+          files: BWJ-reMAP.apk
+          make_latest: true
+      - name: Print Customer Direct APK Link
+        run: |
+          {
+            echo "### ลิงก์สำหรับส่งให้ลูกค้ากดติดตั้ง / อัปเดตทับตัวเก่า (Android APK)"
+            echo ""
+            echo "https://github.com/${{ github.repository }}/releases/latest/download/BWJ-reMAP.apk"
+            echo ""
+            echo "นำลิงก์นี้ไปใส่ในหน้า แอดมิน -> ตั้งค่าวัน & ช่องทางทัก ได้เลย"
+          } >> "$GITHUB_STEP_SUMMARY"

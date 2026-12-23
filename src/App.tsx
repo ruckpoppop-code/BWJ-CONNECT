@@ -12,6 +12,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Download,
   Eye,
   EyeOff,
   FileCode2,
@@ -248,6 +249,7 @@ function UnlockedRemapApp() {
     session,
     systemConfig,
     shareUrl,
+    apkDownloadUrl,
     accessState,
     hasAppUpdate,
     latestAppVersion,
@@ -3144,14 +3146,27 @@ function UnlockedRemapApp() {
                 มีอัปเดตใหม่พร้อมติดตั้ง (<strong className="font-mono-num text-white">{latestAppVersion}</strong>)
               </span>
             </div>
-            <button
-              type="button"
-              onClick={applyAppUpdate}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-3.5 py-1.5 font-bold text-[#030605] transition-colors shrink-0"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>อัปเดตทันที</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {apkDownloadUrl && (
+                <a
+                  href={apkDownloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-[#04110A]/80 hover:bg-[#071e12] px-3 py-1.5 font-bold text-emerald-200 transition-colors"
+                >
+                  <Download className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>โหลด APK ทับตัวเก่า</span>
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={applyAppUpdate}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-3.5 py-1.5 font-bold text-[#030605] transition-colors shrink-0"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>อัปเดตทันที</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -3214,14 +3229,27 @@ function UnlockedRemapApp() {
                     มีอัปเดตใหม่จากแอดมิน (<strong className="font-mono-num text-white">{latestAppVersion}</strong>)
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={applyAppUpdate}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-3 py-1 font-bold text-[#030605] transition-colors"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>อัปเดตทันที</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {apkDownloadUrl && (
+                    <a
+                      href={apkDownloadUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-[#04110A]/80 hover:bg-[#071e12] px-3 py-1 font-bold text-emerald-200 transition-colors"
+                    >
+                      <Download className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>โหลด APK ทับตัวเก่า</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={applyAppUpdate}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-3 py-1 font-bold text-[#030605] transition-colors"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>อัปเดตทันที</span>
+                  </button>
+                </div>
               </div>
             )}
 

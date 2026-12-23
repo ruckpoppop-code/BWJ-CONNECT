@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   KeyRound,
   Link2,
   Lock,
@@ -13,6 +14,7 @@ import {
   MessageCircle,
   Phone,
   ShieldCheck,
+  Smartphone,
   Store,
   UserCheck,
 } from 'lucide-react';
@@ -113,7 +115,10 @@ export const AccessGateScreen: React.FC = () => {
   }, [waitingKeyTarget, enterAuto, customerName]);
 
   const shareUrl = getShareableAppUrl(bootstrap?.shareUrl);
+  const apkDownloadUrl = bootstrap?.apkDownloadUrl?.trim() || '';
+  const iosInstallUrl = bootstrap?.iosInstallUrl?.trim() || '';
   const lineGroupUrl = getSafeLineGroupUrl(bootstrap?.lineGroupUrl);
+  const [copiedApkLink, setCopiedApkLink] = useState(false);
   const contactText =
     bootstrap?.contactText ||
     'ทักข้อความหาแอดมินเพื่อลงทะเบียนเบอร์โทรถาวร หรือขอรับรหัสเข้าใช้งาน';
@@ -135,6 +140,13 @@ export const AccessGateScreen: React.FC = () => {
     navigator.clipboard?.writeText(shareUrl).catch(() => {});
     setCopiedLink(true);
     window.setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const handleCopyApkLink = () => {
+    if (!apkDownloadUrl) return;
+    navigator.clipboard?.writeText(apkDownloadUrl).catch(() => {});
+    setCopiedApkLink(true);
+    window.setTimeout(() => setCopiedApkLink(false), 2000);
   };
 
   const handleRequestAccess = async () => {
@@ -288,6 +300,48 @@ export const AccessGateScreen: React.FC = () => {
 
           {/* Quick 1-Tap Mobile Install right at top */}
           <PWAInstallButton variant="card" />
+
+          {(apkDownloadUrl || iosInstallUrl) && (
+            <div className="space-y-2">
+              {apkDownloadUrl && (
+                <div className="flex items-stretch gap-2">
+                  <a
+                    href={apkDownloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 px-3.5 py-2.5 text-xs font-bold text-emerald-200 transition-colors"
+                  >
+                    <Download className="h-4 w-4 text-emerald-400 shrink-0" />
+                    <span>ติดตั้ง / อัปเดตทับตัวเก่า (Android .APK)</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={handleCopyApkLink}
+                    title="คัดลอกลิงก์โหลด APK"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-500/30 bg-[#040906]/90 hover:border-emerald-400/55 px-3 text-[11px] font-semibold text-emerald-200 transition-colors shrink-0"
+                  >
+                    {copiedApkLink ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5 text-emerald-400" />
+                    )}
+                    <span className="hidden sm:inline">{copiedApkLink ? 'คัดลอกแล้ว' : 'คัดลอก'}</span>
+                  </button>
+                </div>
+              )}
+              {iosInstallUrl && (
+                <a
+                  href={iosInstallUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/25 px-3.5 py-2 text-xs font-bold text-sky-200 transition-colors"
+                >
+                  <Smartphone className="h-4 w-4 text-sky-300 shrink-0" />
+                  <span>ติดตั้ง / อัปเดตบน iPhone / iPad (iOS)</span>
+                </a>
+              )}
+            </div>
+          )}
 
           {/* Switch Tabs */}
           <div className="grid grid-cols-2 rounded-lg border border-emerald-500/25 bg-[#040906]/90 p-1">

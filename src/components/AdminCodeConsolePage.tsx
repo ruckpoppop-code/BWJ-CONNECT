@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   Clock,
   Copy,
+  Download,
   FileUp,
   History,
   KeyRound,
@@ -22,6 +23,7 @@ import {
   Settings2,
   Share2,
   ShieldCheck,
+  Smartphone,
   Trash2,
   UserCheck,
   XCircle,
@@ -64,6 +66,8 @@ import {
   fetchIssueReports,
   fetchSharedVaultFiles,
   getSafeLineGroupUrl,
+  getSafeOptionalHttpUrl,
+  normalizeApkDownloadUrl,
 } from '../lib/accessClient';
 import { loadEcuProfiles } from '../utils/storage';
 import { useAccess } from './AccessProvider';
@@ -159,7 +163,8 @@ function formatRemainingTime(remainingMs: number): string {
 }
 
 export const AdminCodeConsolePage: React.FC = () => {
-  const { accessState, systemConfig, shareUrl, refreshSession } = useAccess();
+  const { accessState, systemConfig, shareUrl, apkDownloadUrl, iosInstallUrl, refreshSession } =
+    useAccess();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('PHONES');
   const [codes, setCodes] = useState<AccessCodeRecord[]>([]);
@@ -211,6 +216,8 @@ export const AdminCodeConsolePage: React.FC = () => {
   const [autoExtendTriggerHours, setAutoExtendTriggerHours] = useState<number>(24);
   const [contactText, setContactText] = useState<string>('');
   const [lineGroupUrl, setLineGroupUrl] = useState<string>(DEFAULT_LINE_GROUP_URL);
+  const [apkDownloadUrlInput, setApkDownloadUrlInput] = useState<string>('');
+  const [iosInstallUrlInput, setIosInstallUrlInput] = useState<string>('');
   const [announcement, setAnnouncement] = useState<string>('');
   const [maintenanceClosed, setMaintenanceClosed] = useState<boolean>(false);
   const [maintenanceBannerTitle, setMaintenanceBannerTitle] = useState<string>(
@@ -238,6 +245,8 @@ export const AdminCodeConsolePage: React.FC = () => {
       setAutoExtendTriggerHours(systemConfig.autoExtendTriggerHours ?? 24);
       setContactText(systemConfig.contactText);
       setLineGroupUrl(getSafeLineGroupUrl(systemConfig.lineGroupUrl));
+      setApkDownloadUrlInput(systemConfig.apkDownloadUrl ?? '');
+      setIosInstallUrlInput(systemConfig.iosInstallUrl ?? '');
       setAnnouncement(systemConfig.announcement);
       setMaintenanceClosed(Boolean(systemConfig.maintenanceClosed));
       if (systemConfig.maintenanceBannerTitle) {
@@ -556,6 +565,8 @@ export const AdminCodeConsolePage: React.FC = () => {
       <KeyDeliveryModal
         codeRecord={deliveryTargetCode}
         shareUrl={shareUrl}
+        apkDownloadUrl={apkDownloadUrl}
+        iosInstallUrl={iosInstallUrl}
         onClose={() => setDeliveryTargetCode(null)}
         onMarkSent={handleMarkSent}
       />
@@ -2423,6 +2434,125 @@ export const AdminCodeConsolePage: React.FC = () => {
               />
             </div>
 
+            <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/20 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                    <Smartphone className="h-4 w-4" />
+                    <span>ลิงก์ส่งให้ลูกค้ากดติดตั้ง / อัปเดตทับตัวเก่า</span>
+                  </p>
+                  <p className="text-[11px] text-neutral-300 mt-0.5">
+                    ลูกค้าเปิดลิงก์ได้เลยโดยไม่ต้องเข้า GitHub · อัปเดตเวอร์ชันใหม่ทับตัวเก่าโดยไม่เสียข้อมูลเดิม
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const resolvedApk = normalizeApkDownloadUrl(apkDownloadUrlInput) || apkDownloadUrl;
+                    const resolvedIos = getSafeOptionalHttpUrl(iosInstallUrlInput) || iosInstallUrl;
+                    const lines = [
+                      '📲 ลิงก์ติดตั้ง / อัปเดตแอป BWJ REMAP',
+                      '',
+                      `1) กดเข้าใช้งาน / ติดตั้งหน้าเว็บ (iPhone · Android · PC · อัปเดตอัตโนมัติ):`,
+                      shareUrl,
+                      ...(resolvedApk
+                        ? [
+                            '',
+                            '2) โหลดไฟล์ติดตั้งแอป Android (.APK กดติดตั้งทับตัวเก่าได้เลย):',
+                            resolvedApk,
+                          ]
+                        : []),
+                      ...(resolvedIos
+                        ? ['', '3) ลิงก์ติดตั้ง iPhone / iPad (iOS):', resolvedIos]
+                        : []),
+                    ].join('\n');
+                    copyText(lines, 'customer-install-bundle', 'คัดลอกลิงก์ + ข้อความส่งลูกค้าแล้ว');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-3 py-2 text-[11px] font-bold text-[#04110A] transition-colors shrink-0"
+                >
+                  {copiedKey === 'customer-install-bundle' ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>คัดลอกข้อความ+ลิงก์ส่งลูกค้า</span>
+                </button>
+              </div>
+
+              <div className="space-y-1">
+                <span className="text-[11px] font-semibold text-neutral-300 block">
+                  ลิงก์หลัก (เปิดบน Safari iPhone / Chrome Android / PC เพื่อติดตั้ง PWA &amp; อัปเดตอัตโนมัติ)
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-[#040906]/90 px-2.5 py-2">
+                  <Link2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                  <code className="font-mono-num text-[11px] text-emerald-300 truncate flex-1 select-all">
+                    {shareUrl}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => copyText(shareUrl, 'policy-share-url', 'คัดลอกลิงก์หลักแล้ว')}
+                    className="rounded bg-emerald-500/20 hover:bg-emerald-500/30 px-2.5 py-1 text-[10px] font-bold text-emerald-200"
+                  >
+                    {copiedKey === 'policy-share-url' ? 'คัดลอกแล้ว' : 'คัดลอก'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-semibold text-neutral-300">
+                  ลิงก์ไฟล์ Android APK (ลูกค้ากดแล้วโหลดไฟล์ .apk ไปติดตั้งทับตัวเก่าได้ทันที)
+                </label>
+                <input
+                  type="url"
+                  maxLength={300}
+                  value={apkDownloadUrlInput}
+                  onChange={(e) => setApkDownloadUrlInput(e.target.value)}
+                  placeholder="วางลิงก์ GitHub Repo เช่น https://github.com/ชื่อบัญชี/BWJ-CONNECT หรือลิงก์ .apk"
+                  className="w-full rounded-lg border border-emerald-500/25 bg-[#040906]/90 px-3 py-2 font-mono-num text-xs text-emerald-300 placeholder:text-neutral-500 focus:border-emerald-400 focus:outline-none"
+                />
+                <p className="text-[11px] text-neutral-400">
+                  แนะนำ: วางแค่ลิงก์ GitHub Repo ของคุณ ระบบจะแปลงเป็น{' '}
+                  <code className="text-emerald-300">.../releases/latest/download/BWJ-reMAP.apk</code>{' '}
+                  ให้อัตโนมัติเมื่อกดบันทึก
+                </p>
+                {normalizeApkDownloadUrl(apkDownloadUrlInput) && (
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-[#040906]/90 px-2.5 py-2">
+                    <Download className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                    <code className="font-mono-num text-[11px] text-emerald-200 truncate flex-1 select-all">
+                      {normalizeApkDownloadUrl(apkDownloadUrlInput)}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyText(
+                          normalizeApkDownloadUrl(apkDownloadUrlInput),
+                          'policy-apk-url',
+                          'คัดลอกลิงก์โหลด/อัปเดต APK แล้ว'
+                        )
+                      }
+                      className="rounded bg-emerald-500/20 hover:bg-emerald-500/30 px-2.5 py-1 text-[10px] font-bold text-emerald-200"
+                    >
+                      {copiedKey === 'policy-apk-url' ? 'คัดลอกแล้ว' : 'คัดลอกลิงก์ APK'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] font-semibold text-neutral-300">
+                  ลิงก์ติดตั้งแอป iPhone / iPad (ไม่บังคับ — เช่น TestFlight หรือ AltStore)
+                </label>
+                <input
+                  type="url"
+                  maxLength={300}
+                  value={iosInstallUrlInput}
+                  onChange={(e) => setIosInstallUrlInput(e.target.value)}
+                  placeholder="https://testflight.apple.com/join/... (เว้นว่างได้ ถ้าให้ลูกค้าเปิดผ่าน Safari/Bluefy)"
+                  className="w-full rounded-lg border border-emerald-500/25 bg-[#040906]/90 px-3 py-2 font-mono-num text-xs text-emerald-300 placeholder:text-neutral-500 focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+            </div>
+
             <div>
               <label className="block font-semibold text-neutral-300 mb-1.5">
                 ลิงก์แชทกลุ่ม LINE (แสดงปุ่ม &ldquo;เข้าแชทกลุ่ม LINE&rdquo; ให้ลูกค้ากดเข้าได้ทันที)
@@ -2509,6 +2639,8 @@ export const AdminCodeConsolePage: React.FC = () => {
                 onClick={async () => {
                   setSavingPolicy(true);
                   try {
+                    const normalizedApk = normalizeApkDownloadUrl(apkDownloadUrlInput);
+                    const normalizedIos = getSafeOptionalHttpUrl(iosInstallUrlInput);
                     const res = await adminSaveSystemPolicy({
                       defaultDays,
                       autoExtendEnabled,
@@ -2516,11 +2648,15 @@ export const AdminCodeConsolePage: React.FC = () => {
                       autoExtendTriggerHours,
                       contactText,
                       lineGroupUrl,
+                      apkDownloadUrl: normalizedApk,
+                      iosInstallUrl: normalizedIos,
                       announcement,
                       maintenanceClosed,
                       maintenanceBannerTitle,
                       maintenanceBannerMessage,
                     });
+                    setApkDownloadUrlInput(res.systemConfig.apkDownloadUrl ?? normalizedApk);
+                    setIosInstallUrlInput(res.systemConfig.iosInstallUrl ?? normalizedIos);
                     await refreshSession();
                     await loadOverview(false);
                     notify(

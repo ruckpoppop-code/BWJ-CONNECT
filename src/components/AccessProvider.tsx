@@ -35,6 +35,8 @@ interface AccessContextValue {
   clearAutoKeyError: () => void;
   systemConfig: SystemConfigRecord | null;
   shareUrl: string;
+  apkDownloadUrl: string;
+  iosInstallUrl: string;
   accessState: AccessControlState;
   hasAppUpdate: boolean;
   latestAppVersion: string;
@@ -77,6 +79,8 @@ export const AccessProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isBootstrapping, setIsBootstrapping] = useState<boolean>(true);
   const [autoKeyError, setAutoKeyError] = useState<string | null>(null);
   const [shareUrl, setShareUrl] = useState<string>(() => getShareableAppUrl());
+  const [bootstrapApkUrl, setBootstrapApkUrl] = useState<string>('');
+  const [bootstrapIosUrl, setBootstrapIosUrl] = useState<string>('');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [hasAppUpdate, setHasAppUpdate] = useState<boolean>(false);
   const initialReleaseMsRef = useRef<number | null>(null);
@@ -91,6 +95,12 @@ export const AccessProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       .then((info) => {
         if (info.shareUrl) {
           setShareUrl(getShareableAppUrl(info.shareUrl));
+        }
+        if (typeof info.apkDownloadUrl === 'string') {
+          setBootstrapApkUrl(info.apkDownloadUrl);
+        }
+        if (typeof info.iosInstallUrl === 'string') {
+          setBootstrapIosUrl(info.iosInstallUrl);
         }
       })
       .catch(() => {
@@ -490,6 +500,8 @@ export const AccessProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         clearAutoKeyError,
         systemConfig: session?.systemConfig ?? null,
         shareUrl,
+        apkDownloadUrl: session?.systemConfig?.apkDownloadUrl ?? bootstrapApkUrl,
+        iosInstallUrl: session?.systemConfig?.iosInstallUrl ?? bootstrapIosUrl,
         accessState,
         hasAppUpdate,
         latestAppVersion: session?.systemConfig?.appVersion || 'ล่าสุด',

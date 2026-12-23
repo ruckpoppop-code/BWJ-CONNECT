@@ -95,6 +95,49 @@ export function getSafeLineGroupUrl(raw?: string | null): string {
   return DEFAULT_LINE_GROUP_URL;
 }
 
+export function normalizeApkDownloadUrl(raw?: string | null): string {
+  const trimmed = (raw || '').trim().slice(0, 300);
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    if (parsed.hostname.toLowerCase() === 'github.com') {
+      const p = parsed.pathname;
+      if (
+        !p.toLowerCase().endsWith('.apk') &&
+        !p.includes('/releases/latest/download/') &&
+        !p.includes('/releases/download/')
+      ) {
+        const parts = p.split('/').filter(Boolean);
+        if (parts.length >= 2) {
+          const owner = parts[0];
+          const repo = parts[1].replace(/\.git$/i, '');
+          if (owner && repo) {
+            return `https://github.com/${owner}/${repo}/releases/latest/download/BWJ-reMAP.apk`;
+          }
+        }
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+export function getSafeOptionalHttpUrl(raw?: string | null): string {
+  const trimmed = (raw || '').trim().slice(0, 300);
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    // Fallback
+  }
+  return '';
+}
+
 export interface SystemConfigRecord {
   defaultDays: number;
   autoExtendEnabled?: boolean;
@@ -102,6 +145,8 @@ export interface SystemConfigRecord {
   autoExtendTriggerHours?: number;
   contactText: string;
   lineGroupUrl?: string;
+  apkDownloadUrl?: string;
+  iosInstallUrl?: string;
   announcement: string;
   maintenanceClosed?: boolean;
   maintenanceBannerTitle?: string;
@@ -174,6 +219,8 @@ export interface AccessBootstrapInfo {
   defaultDays: number;
   contactText: string;
   lineGroupUrl?: string;
+  apkDownloadUrl?: string;
+  iosInstallUrl?: string;
   shareUrl?: string;
   maintenanceClosed?: boolean;
   maintenanceBannerTitle?: string;
@@ -621,6 +668,8 @@ export async function adminSaveSystemPolicy(policy: {
   autoExtendTriggerHours?: number;
   contactText: string;
   lineGroupUrl?: string;
+  apkDownloadUrl?: string;
+  iosInstallUrl?: string;
   announcement: string;
   maintenanceClosed?: boolean;
   maintenanceBannerTitle?: string;

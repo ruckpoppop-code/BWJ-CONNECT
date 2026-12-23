@@ -197,6 +197,8 @@ interface SystemConfig {
   autoExtendTriggerHours?: number;
   contactText: string;
   lineGroupUrl?: string;
+  apkDownloadUrl?: string;
+  iosInstallUrl?: string;
   announcement: string;
   maintenanceClosed?: boolean;
   maintenanceBannerTitle?: string;
@@ -520,6 +522,8 @@ function createInitialStore(): StoreSchema {
       autoExtendTriggerHours: 24,
       contactText: ADMIN_CONTACT_DEFAULT,
       lineGroupUrl: DEFAULT_LINE_GROUP_URL,
+      apkDownloadUrl: sanitizeOptionalApkUrl(process.env.APK_DOWNLOAD_URL),
+      iosInstallUrl: sanitizeOptionalHttpUrl(process.env.IOS_INSTALL_URL),
       announcement: DEFAULT_RELEASE_ANNOUNCEMENT,
       maintenanceClosed: false,
       maintenanceBannerTitle: DEFAULT_MAINTENANCE_TITLE,
@@ -608,6 +612,38 @@ function sanitizeHttpUrl(raw: unknown, fallback: string): string {
     // Fallback
   }
   return fallback;
+}
+
+function sanitizeOptionalHttpUrl(raw: unknown): string {
+  return sanitizeHttpUrl(raw, '');
+}
+
+function sanitizeOptionalApkUrl(raw: unknown): string {
+  const clean = sanitizeHttpUrl(raw, '');
+  if (!clean) return '';
+  try {
+    const parsed = new URL(clean);
+    if (parsed.hostname.toLowerCase() === 'github.com') {
+      const p = parsed.pathname;
+      if (
+        !p.toLowerCase().endsWith('.apk') &&
+        !p.includes('/releases/latest/download/') &&
+        !p.includes('/releases/download/')
+      ) {
+        const parts = p.split('/').filter(Boolean);
+        if (parts.length >= 2) {
+          const owner = parts[0];
+          const repo = parts[1].replace(/\.git$/i, '');
+          if (owner && repo) {
+            return `https://github.com/${owner}/${repo}/releases/latest/download/BWJ-reMAP.apk`;
+          }
+        }
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return clean;
+  }
 }
 
 function parseStoreFile(filePath: string): Partial<StoreSchema> | null {
@@ -707,6 +743,12 @@ function loadStore(): { schema: StoreSchema; migrated: boolean } {
           ? Math.max(0, Math.min(168, Math.round(rawTriggerHours)))
           : 24,
         lineGroupUrl: sanitizeHttpUrl(loadedSys.lineGroupUrl, DEFAULT_LINE_GROUP_URL),
+        apkDownloadUrl: sanitizeOptionalApkUrl(
+          loadedSys.apkDownloadUrl ?? process.env.APK_DOWNLOAD_URL
+        ),
+        iosInstallUrl: sanitizeOptionalHttpUrl(
+          loadedSys.iosInstallUrl ?? process.env.IOS_INSTALL_URL
+        ),
         announcement: needsVersionBump ? DEFAULT_RELEASE_ANNOUNCEMENT : resolvedAnnouncement,
         maintenanceClosed: resolvedMaintenanceClosed,
         maintenanceBannerTitle: resolvedMaintenanceTitle,
@@ -1314,6 +1356,8 @@ async function startServer() {
       defaultDays: store.systemConfig.defaultDays,
       contactText: store.systemConfig.contactText,
       lineGroupUrl: sanitizeHttpUrl(store.systemConfig.lineGroupUrl, DEFAULT_LINE_GROUP_URL),
+      apkDownloadUrl: sanitizeOptionalApkUrl(store.systemConfig.apkDownloadUrl),
+      iosInstallUrl: sanitizeOptionalHttpUrl(store.systemConfig.iosInstallUrl),
       shareUrl: resolvePublicShareUrl(),
       maintenanceClosed: isMaintenanceModeActive(),
       maintenanceBannerTitle:
@@ -1321,6 +1365,15 @@ async function startServer() {
       maintenanceBannerMessage:
         store.systemConfig.maintenanceBannerMessage?.trim() || DEFAULT_MAINTENANCE_MESSAGE,
     });
+  });
+
+  app.get(['/apk', '/download'], (_req, res) => {
+    const apkUrl = sanitizeOptionalApkUrl(store.systemConfig.apkDownloadUrl);
+    if (apkUrl) {
+      res.redirect(302, apkUrl);
+      return;
+    }
+    res.redirect(302, '/');
   });
 
   // Customer login using a registered permanent phone number (no expiration)
@@ -2572,6 +2625,14 @@ async function startServer() {
       req.body?.lineGroupUrl,
       store.systemConfig.lineGroupUrl || DEFAULT_LINE_GROUP_URL
     );
+    const apkDownloadUrl =
+      typeof req.body?.apkDownloadUrl === 'string'
+        ? sanitizeOptionalApkUrl(req.body.apkDownloadUrl)
+        : sanitizeOptionalApkUrl(store.systemConfig.apkDownloadUrl);
+    const iosInstallUrl =
+      typeof req.body?.iosInstallUrl === 'string'
+        ? sanitizeOptionalHttpUrl(req.body.iosInstallUrl)
+        : sanitizeOptionalHttpUrl(store.systemConfig.iosInstallUrl);
     const maintenanceClosed =
       typeof req.body?.maintenanceClosed === 'boolean'
         ? req.body.maintenanceClosed
@@ -2595,6 +2656,8 @@ async function startServer() {
       autoExtendTriggerHours,
       contactText,
       lineGroupUrl,
+      apkDownloadUrl,
+      iosInstallUrl,
       announcement,
       maintenanceClosed,
       maintenanceBannerTitle,
