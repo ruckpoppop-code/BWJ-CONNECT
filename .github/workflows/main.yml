@@ -15,9 +15,9 @@ jobs:
           java-version: '21'
       - name: Build Web and APK
         run: |
-          bun install --frozen-lockfile || bun install
+          bun install
           bun run build
-          npm install @capacitor/core @capacitor/cli @capacitor/android --no-save --legacy-peer-deps
+          bun add --no-save @capacitor/core @capacitor/cli @capacitor/android
           rm -f capacitor.config.ts
           echo '{"appId":"com.bwj.remap","appName":"BWJ reMAP","webDir":"dist"}' > capacitor.config.json
           npx cap add android

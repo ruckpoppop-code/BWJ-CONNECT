@@ -12,8 +12,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Install dependencies & Capacitor iOS BLE
         run: |
-          bun install --frozen-lockfile || bun install
-          npm install @capacitor/core @capacitor/cli @capacitor/ios @capacitor-community/bluetooth-le --no-save --legacy-peer-deps
+          bun install
+          bun add --no-save @capacitor/core @capacitor/cli @capacitor/ios @capacitor-community/bluetooth-le
       - name: Wire native iOS BleClient bridge
         run: |
           cat << 'EOF' > src/nativeIosBle.ts
