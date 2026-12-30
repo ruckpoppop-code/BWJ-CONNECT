@@ -222,3 +222,262 @@
   will-change: opacity;
 }
 
+/* Neon violet-to-cyan ECU flash laser effects */
+@keyframes bwjLaserBeamSweep {
+  0% {
+    transform: translateX(-120%) skewX(-22deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(320%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes bwjLaserScanTrack {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(180%);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes bwjLaserTipPulse {
+  0%,
+  100% {
+    opacity: 0.85;
+    transform: translate(-50%, -50%) scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.18);
+  }
+}
+
+@keyframes bwjLaserAuraPulse {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+.bwj-logo-ring-runner-laser {
+  background: conic-gradient(
+    from 0deg,
+    rgba(139, 92, 246, 0.1) 0deg,
+    rgba(168, 85, 247, 0.25) 185deg,
+    rgba(168, 85, 247, 0.95) 265deg,
+    #38bdf8 318deg,
+    #e0f2fe 344deg,
+    #ffffff 352deg,
+    #a855f7 358deg,
+    rgba(139, 92, 246, 0.1) 360deg
+  );
+  animation: bwjRingSpin 1.75s linear infinite;
+  will-change: transform;
+}
+
+.bwj-laser-border-runner {
+  background: conic-gradient(
+    from 0deg,
+    rgba(124, 58, 237, 0.16) 0deg,
+    rgba(99, 102, 241, 0.24) 200deg,
+    rgba(168, 85, 247, 0.95) 278deg,
+    #22d3ee 328deg,
+    #e0f2fe 346deg,
+    #ffffff 353deg,
+    #8b5cf6 359deg,
+    rgba(124, 58, 237, 0.16) 360deg
+  );
+  animation: bwjRingSpin 3.4s linear infinite;
+  will-change: transform;
+}
+
+.bwj-laser-border-runner-fast {
+  animation-duration: 2.2s;
+}
+
+.bwj-laser-aura {
+  animation: bwjLaserAuraPulse 2.4s ease-in-out infinite;
+  will-change: opacity;
+}
+
+.bwj-laser-fill {
+  background: linear-gradient(
+    90deg,
+    #6d28d9 0%,
+    #9333ea 28%,
+    #6366f1 56%,
+    #38bdf8 82%,
+    #22d3ee 100%
+  );
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.55), 0 0 10px rgba(168, 85, 247, 0.45);
+}
+
+.bwj-laser-beam {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(168, 85, 247, 0.55) 26%,
+    rgba(224, 242, 254, 0.95) 50%,
+    rgba(34, 211, 238, 0.65) 74%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: bwjLaserBeamSweep 1.35s cubic-bezier(0.35, 0.05, 0.25, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.bwj-laser-scan-track {
+  background: linear-gradient(
+    90deg,
+    rgba(139, 92, 246, 0) 0%,
+    rgba(168, 85, 247, 0.78) 28%,
+    rgba(224, 242, 254, 0.98) 50%,
+    rgba(34, 211, 238, 0.85) 72%,
+    rgba(34, 211, 238, 0) 100%
+  );
+  animation: bwjLaserScanTrack 1.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.bwj-laser-tip-spark {
+  background: radial-gradient(
+    circle,
+    #ffffff 0%,
+    #e0f2fe 28%,
+    rgba(34, 211, 238, 0.9) 52%,
+    rgba(168, 85, 247, 0.55) 76%,
+    rgba(168, 85, 247, 0) 100%
+  );
+  animation: bwjLaserTipPulse 0.95s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.bwj-laser-core-line {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.2) 0%,
+    rgba(224, 242, 254, 0.9) 65%,
+    rgba(255, 255, 255, 1) 100%
+  );
+}
+
+@keyframes bwjDefiNeedleScan {
+  0%,
+  100% {
+    transform: rotate(-135deg);
+  }
+  50% {
+    transform: rotate(-102deg);
+  }
+}
+
+.bwj-defi-needle-scan {
+  animation: bwjDefiNeedleScan 1.45s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Smooth AFR / Lambda optimal air-fuel ratio animations & color gradient transitions */
+.bwj-afr-transition {
+  transition:
+    color 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 480ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 480ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 420ms ease;
+}
+
+@keyframes bwjAfrOptimalPulse {
+  0%,
+  100% {
+    opacity: 0.38;
+    transform: scale(0.985);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.02);
+  }
+}
+
+.bwj-afr-optimal-aura {
+  animation: bwjAfrOptimalPulse 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: opacity, transform;
+}
+
+@keyframes bwjAfrGradientFlow {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+.bwj-afr-gradient-flow {
+  background-size: 200% 200%;
+  animation: bwjAfrGradientFlow 4.4s ease-in-out infinite;
+}
+
+@keyframes bwjAfrMarkerPulse {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: translate(-50%, -50%) scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.22);
+  }
+}
+
+.bwj-afr-marker-pulse {
+  animation: bwjAfrMarkerPulse 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: opacity, transform;
+}
+
+@keyframes bwjAfrZoneBandPulse {
+  0%,
+  100% {
+    opacity: 0.42;
+  }
+  50% {
+    opacity: 0.88;
+  }
+}
+
+.bwj-afr-zone-band-pulse {
+  animation: bwjAfrZoneBandPulse 2s ease-in-out infinite;
+  will-change: opacity;
+}
+
+@keyframes bwjAfrDotPulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+
+.bwj-afr-dot-pulse {
+  animation: bwjAfrDotPulse 1.7s ease-in-out infinite;
+  will-change: opacity, transform;
+}
+

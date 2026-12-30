@@ -73,6 +73,7 @@ export type AdminAuditAction =
   | 'RESET_DEVICE'
   | 'AUTO_EXTEND'
   | 'AUDIT_CHECK_KEYS'
+  | 'TRACK_LONG_KEY'
   | 'UPDATE_ISSUE'
   | 'DELETE_ISSUE'
   | 'UPLOAD_VAULT_FILE'
@@ -188,6 +189,10 @@ export interface AccessCodeRecord {
   autoExtend?: boolean;
   autoExtendCount?: number;
   lastAutoExtendedAtMs?: number | null;
+  monitoredLongTerm?: boolean;
+  monitoredSinceMs?: number | null;
+  lastMonitoredAtMs?: number | null;
+  monitorCheckCount?: number;
 }
 
 export function buildKeyMagicLink(shareUrl: string, code: string): string {
@@ -585,6 +590,7 @@ export interface KeyHealthCheckReport {
   suspendedCount: number;
   boundDeviceCount: number;
   autoExtendEnabledCount: number;
+  monitoredLongTermCount?: number;
   repairedCount: number;
   autoExtendedCount: number;
   autoExtendedCodes: string[];

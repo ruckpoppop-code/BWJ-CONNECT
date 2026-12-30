@@ -373,3 +373,235 @@ void loop() {
 }
 `;
 
+export const ESP32_BLE_BRIDGE_SKETCH = `#include <Arduino.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLEUtils.h>
+#include <BLE2902.h>
+
+#define BLE_NAME     "BWJ-FLASH-BLE"
+#define SERVICE_UUID "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
+#define CHAR_RX_UUID "6E400002-B5A3-F393-E0A9-E50E24DCCA9E" // แอป -> ESP32
+#define CHAR_TX_UUID "6E400003-B5A3-F393-E0A9-E50E24DCCA9E" // ESP32 -> แอป
+
+const int KLINE_RX = 16;
+const int KLINE_TX = 17;
+const int LED_PIN  = 2;
+const uint32_t KLINE_BAUD = 10400;
+
+HardwareSerial KLine(2);
+BLECharacteristic* pTxChar = nullptr;
+volatile bool connected = false;
+bool wasConnected = false;
+volatile uint16_t mtuPayload = 20;
+volatile uint8_t cmdFlag = 0; // 1=PING, 2=WAKE
+
+// คิวพักข้อมูล BLE -> K-Line (กันไบต์หล่นตอนอัดกล่อง)
+#define RXQ_SIZE 2048
+uint8_t rxQ[RXQ_SIZE];
+volatile size_t qHead = 0, qTail = 0;
+portMUX_TYPE qMux = portMUX_INITIALIZER_UNLOCKED;
+
+// พักข้อมูล K-Line -> BLE
+uint8_t txBuf[256];
+size_t txLen = 0;
+unsigned long lastRxMs = 0;
+unsigned long busyUntilMs = 0;
+
+void clearQueues() {
+  portENTER_CRITICAL(&qMux);
+  qHead = qTail = 0;
+  portEXIT_CRITICAL(&qMux);
+  txLen = 0;
+}
+
+// เช็กเฉพาะคำสั่งสั้นๆ (4-7 ไบต์) ไม่ยุ่งกับเฟรม K-Line ดิบ
+bool isCmd(const uint8_t* d, size_t n, const char* s) {
+  while (n > 0 && (d[n - 1] == '\\r' || d[n - 1] == '\\n' || d[n - 1] == ' ')) n--;
+  size_t sn = strlen(s);
+  if (n != sn) return false;
+  for (size_t i = 0; i < sn; i++) {
+    char c = (char)d[i];
+    if (c >= 'a' && c <= 'z') c -= 32;
+    if (c != s[i]) return false;
+  }
+  return true;
+}
+
+void sendText(const char* txt) {
+  if (!connected || !pTxChar) return;
+  pTxChar->setValue((uint8_t*)txt, strlen(txt));
+  pTxChar->notify();
+}
+
+void sendBytes(const uint8_t* d, size_t len) {
+  if (!connected || !pTxChar || len == 0) return;
+  uint16_t chunk = mtuPayload < 20 ? 20 : (mtuPayload > 240 ? 240 : mtuPayload);
+  for (size_t i = 0; i < len && connected; ) {
+    size_t n = (len - i > chunk) ? chunk : (len - i);
+    pTxChar->setValue((uint8_t*)(d + i), n);
+    pTxChar->notify();
+    i += n;
+    if (i < len) delay(4);
+  }
+}
+
+// ปลุกสาย K-Line (Fast Init: LOW 75ms / HIGH 130ms)
+void wakePulse() {
+  clearQueues();
+  busyUntilMs = millis() + 260;
+  KLine.end();
+  pinMode(KLINE_TX, OUTPUT);
+  digitalWrite(KLINE_TX, LOW);
+  delay(75);
+  digitalWrite(KLINE_TX, HIGH);
+  delay(130);
+  KLine.begin(KLINE_BAUD, SERIAL_8N1, KLINE_RX, KLINE_TX);
+  while (KLine.available()) (void)KLine.read();
+}
+
+class SrvCb : public BLEServerCallbacks {
+  void onConnect(BLEServer* s) {
+    connected = true;
+    mtuPayload = 20;
+    cmdFlag = 0;
+    clearQueues();
+  }
+  void onDisconnect(BLEServer* s) {
+    connected = false;
+    mtuPayload = 20;
+    cmdFlag = 0;
+    clearQueues();
+  }
+  void onMtuChanged(BLEServer* s, esp_ble_gatts_cb_param_t* param) {
+    if (param->mtu.mtu > 3) {
+      uint16_t p = param->mtu.mtu - 3;
+      mtuPayload = p < 20 ? 20 : (p > 240 ? 240 : p);
+    }
+  }
+};
+
+class RxCb : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* c) {
+    uint8_t* d = c->getData();
+    size_t n = c->getLength();
+    if (!d || n == 0) return;
+
+    if (n >= 4 && n <= 7) {
+      if (isCmd(d, n, "PING")) { cmdFlag = 1; return; }
+      if (isCmd(d, n, "WAKE") || isCmd(d, n, "PULSE")) { cmdFlag = 2; return; }
+    }
+
+    portENTER_CRITICAL(&qMux);
+    for (size_t i = 0; i < n; i++) {
+      size_t next = (qHead + 1) % RXQ_SIZE;
+      if (next != qTail) {
+        rxQ[qHead] = d[i];
+        qHead = next;
+      }
+    }
+    portEXIT_CRITICAL(&qMux);
+  }
+};
+
+void setup() {
+  pinMode(LED_PIN, OUTPUT);
+  digitalWrite(LED_PIN, LOW);
+
+  KLine.begin(KLINE_BAUD, SERIAL_8N1, KLINE_RX, KLINE_TX);
+  while (KLine.available()) (void)KLine.read();
+
+  BLEDevice::init(BLE_NAME);
+  BLEDevice::setMTU(247);
+
+  BLEServer* srv = BLEDevice::createServer();
+  srv->setCallbacks(new SrvCb());
+
+  BLEService* svc = srv->createService(SERVICE_UUID);
+  pTxChar = svc->createCharacteristic(CHAR_TX_UUID, BLECharacteristic::PROPERTY_NOTIFY);
+  pTxChar->addDescriptor(new BLE2902());
+
+  BLECharacteristic* pRx = svc->createCharacteristic(
+    CHAR_RX_UUID,
+    BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR
+  );
+  pRx->setCallbacks(new RxCb());
+
+  svc->start();
+
+  BLEAdvertising* adv = BLEDevice::getAdvertising();
+  adv->addServiceUUID(SERVICE_UUID);
+  adv->setScanResponse(true);
+  adv->setMinPreferred(0x06);
+  adv->setMinPreferred(0x12);
+  BLEDevice::startAdvertising();
+
+  // กะพริบ 2 ครั้งยืนยันบอร์ดพร้อม
+  for (int i = 0; i < 2; i++) {
+    digitalWrite(LED_PIN, HIGH); delay(80);
+    digitalWrite(LED_PIN, LOW);  delay(80);
+  }
+}
+
+void loop() {
+  // ตัดการเชื่อมต่อแล้วประกาศชื่อ BLE ใหม่อัตโนมัติ
+  if (!connected && wasConnected) {
+    delay(250);
+    BLEDevice::startAdvertising();
+    wasConnected = false;
+  }
+  if (connected && !wasConnected) wasConnected = true;
+
+  // คำสั่งฮาร์ดแวร์ (PING / WAKE)
+  uint8_t cmd = cmdFlag;
+  if (cmd) {
+    cmdFlag = 0;
+    if (cmd == 1) {
+      char buf[64];
+      snprintf(buf, sizeof(buf), "{\\"ok\\":true,\\"mode\\":\\"BRIDGE\\",\\"mtu\\":%u}\\n", (unsigned)mtuPayload);
+      sendText(buf);
+      busyUntilMs = millis() + 180;
+    } else if (cmd == 2) {
+      wakePulse();
+      sendText("{\\"ok\\":true,\\"wake\\":\\"DONE\\"}\\n");
+    }
+  }
+
+  // ส่งตรง BLE -> K-Line (ทุกไบต์ไม่แตะต้อง)
+  uint8_t out;
+  bool has;
+  do {
+    portENTER_CRITICAL(&qMux);
+    has = (qTail != qHead);
+    if (has) { out = rxQ[qTail]; qTail = (qTail + 1) % RXQ_SIZE; }
+    portEXIT_CRITICAL(&qMux);
+    if (has) {
+      KLine.write(out);
+      busyUntilMs = millis() + 200;
+    }
+  } while (has);
+
+  // ส่งตรง K-Line -> BLE (เต็มบัฟเฟอร์ก็ส่งทันทีไม่ค้าง)
+  while (KLine.available()) {
+    txBuf[txLen++] = (uint8_t)KLine.read();
+    lastRxMs = millis();
+    busyUntilMs = lastRxMs + 200;
+    if (txLen >= sizeof(txBuf)) {
+      sendBytes(txBuf, txLen);
+      txLen = 0;
+    }
+  }
+  if (txLen > 0 && (txLen >= mtuPayload || (millis() - lastRxMs) >= 4)) {
+    sendBytes(txBuf, txLen);
+    txLen = 0;
+  }
+
+  // สถานะไฟ LED ขา D2: ช้า=รอเชื่อม, ติดค้าง=ต่อแล้ว, เร็ว=ข้อมูลวิ่ง
+  unsigned long now = millis();
+  if (now < busyUntilMs)       digitalWrite(LED_PIN, ((now / 50) % 2) == 0 ? HIGH : LOW);
+  else if (connected)          digitalWrite(LED_PIN, HIGH);
+  else                         digitalWrite(LED_PIN, ((now % 1000) < 150) ? HIGH : LOW);
+
+  yield();
+}
+`;

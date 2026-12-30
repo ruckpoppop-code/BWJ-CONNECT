@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Smartphone,
   Store,
+  Trash2,
   UserCheck,
 } from 'lucide-react';
 import {
@@ -31,22 +32,50 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { useHideSignatureMode } from '../hooks/usePWAInstall';
 import { getRoomCodeFromUrl } from '../lib/giornoLiveChannel';
 import { BwjAnimatedLogo } from './BwjAnimatedLogo';
+import { NewYearAnnouncementBanner } from './NewYearAnnouncementBanner';
 
 type GateTab = 'CUSTOMER' | 'ADMIN';
 
 export const AccessGateScreen: React.FC = () => {
-  const { enterAuto, claimAdmin, enterAsAdmin, autoKeyError, clearAutoKeyError } =
-    useAccess();
+  const {
+    enterAuto,
+    claimAdmin,
+    enterAsAdmin,
+    autoKeyError,
+    clearAutoKeyError,
+    rememberKey,
+    setRememberKey,
+    forgetSavedKey,
+  } = useAccess();
   const [hideSignature] = useHideSignatureMode();
   const pendingRoomCode = typeof window !== 'undefined' ? getRoomCodeFromUrl() : '';
 
   const [tab, setTab] = useState<GateTab>(pendingRoomCode ? 'ADMIN' : 'CUSTOMER');
   const [bootstrap, setBootstrap] = useState<AccessBootstrapInfo | null>(null);
 
+  const [hasSavedKey, setHasSavedKey] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        return (
+          window.localStorage.getItem('bwj_remember_login_key') !== 'false' &&
+          Boolean(window.localStorage.getItem('bwj_saved_login_key'))
+        );
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  });
+
   const [accessInput, setAccessInput] = useState(() => {
     if (typeof window !== 'undefined') {
-      const stored = window.localStorage.getItem('bwj_saved_login_key');
-      if (stored) return sanitizeAccessInput(stored);
+      try {
+        const shouldRemember = window.localStorage.getItem('bwj_remember_login_key') !== 'false';
+        const stored = shouldRemember ? window.localStorage.getItem('bwj_saved_login_key') : null;
+        if (stored) return sanitizeAccessInput(stored);
+      } catch {
+        // ignore
+      }
     }
     return '';
   });
@@ -188,7 +217,8 @@ export const AccessGateScreen: React.FC = () => {
 
     setSubmitting(true);
     try {
-      await enterAuto(clean, customerName.trim());
+      await enterAuto(clean, customerName.trim(), { remember: rememberKey });
+      setHasSavedKey(rememberKey);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -251,6 +281,7 @@ export const AccessGateScreen: React.FC = () => {
         </div>
 
         <div className="p-6 space-y-5">
+          <NewYearAnnouncementBanner variant="compact" />
           {pendingRoomCode && (
             <div className="rounded-xl border border-emerald-400/60 bg-emerald-950/50 p-3.5 space-y-1 text-xs">
               <div className="font-bold text-emerald-200 flex items-center justify-between gap-2">
@@ -466,6 +497,55 @@ export const AccessGateScreen: React.FC = () => {
                       className="w-full rounded-lg border border-emerald-500/25 bg-[#040906]/90 pl-9 pr-3 py-2 text-xs text-white placeholder:text-neutral-500 focus:border-emerald-400 focus:outline-none"
                     />
                   </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-[#040906]/90 px-3 py-2">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={rememberKey}
+                    onClick={() => {
+                      const next = !rememberKey;
+                      setRememberKey(next);
+                      if (!next) {
+                        setHasSavedKey(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-2 text-left text-xs font-semibold text-neutral-200 hover:text-white transition-colors min-h-[32px]"
+                  >
+                    <span
+                      className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors shrink-0 ${
+                        rememberKey
+                          ? 'border-emerald-400 bg-emerald-500 text-[#030605]'
+                          : 'border-neutral-600 bg-transparent text-transparent'
+                      }`}
+                    >
+                      <Check className="h-3.5 w-3.5 stroke-[3]" />
+                    </span>
+                    <span>
+                      จดจำรหัสไว้เข้าใช้งานอัตโนมัติ
+                      <span className="block text-[10px] font-normal text-neutral-400">
+                        {rememberKey
+                          ? 'เปิดแอปครั้งหน้าจะเข้าสู่ระบบให้อัตโนมัติ (คีย์ >15 วันตรวจสอบตลอดเวลา)'
+                          : 'ไม่บันทึกรหัสไว้ในเครื่องนี้'}
+                      </span>
+                    </span>
+                  </button>
+
+                  {hasSavedKey && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        forgetSavedKey();
+                        setAccessInput('');
+                        setHasSavedKey(false);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-neutral-700 hover:border-red-400/50 hover:text-red-300 px-2 py-1 text-[10px] font-medium text-neutral-400 transition-colors shrink-0"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>ล้างที่จำไว้</span>
+                    </button>
+                  )}
                 </div>
 
                 <button

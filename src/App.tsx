@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   BarChart3,
   Bell,
   Bluetooth,
@@ -17,14 +19,17 @@ import {
   EyeOff,
   FileCode2,
   Gauge,
+  GripVertical,
   Home,
   ImagePlus,
   KeyRound,
   Link2,
   LogOut,
+  Maximize2,
   Megaphone,
   Menu,
   MessageCircle,
+  Minimize2,
   Palette,
   QrCode,
   Radio,
@@ -51,6 +56,17 @@ import { IssueReportGroupPanel } from './components/IssueReportGroupPanel';
 import { KlineLogComparePanel } from './components/KlineLogComparePanel';
 import { NotificationCenterPage } from './components/NotificationCenterPage';
 import {
+  DASHBOARD_WIDGET_META,
+  DashboardDisplayMode,
+  DashboardLayoutState,
+  DashboardWidgetId,
+  cloneDefaultDashboardLayout,
+  loadDashboardLayout,
+  moveItemByOffset,
+  reorderItems,
+  saveDashboardLayout,
+} from './lib/dashboardLayout';
+import {
   EcuStatusReadCard,
   LatestReadEcuSnapshot,
   buildLatestReadEcuSnapshot,
@@ -64,6 +80,7 @@ import {
 } from './components/PreFlashKeyCycleModal';
 import { FlashSafetyOverlay } from './components/FlashSafetyOverlay';
 import { BwjAnimatedLogo, BwjMenuBannerLogo } from './components/BwjAnimatedLogo';
+import { NewYearAnnouncementBanner } from './components/NewYearAnnouncementBanner';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { useHideSignatureMode } from './hooks/usePWAInstall';
 import { Rotated90Viewport } from './components/Rotated90Viewport';
@@ -108,6 +125,7 @@ import {
 import {
   ActiveKlineHeader,
   AttachInfoResult,
+  FlashProgressEvent,
   HondaEcuFlasher,
   resolveAutoFlashParams,
 } from './lib/hondaEcuFlash';
@@ -261,6 +279,116 @@ function UnlockedRemapApp() {
   const [copiedShareLink, setCopiedShareLink] = useState(false);
   const [showAnnouncementBanner, setShowAnnouncementBanner] = useState(false);
   const [hideSignature, setHideSignature] = useHideSignatureMode();
+  const [dashboardLayout, setDashboardLayout] = useState<DashboardLayoutState>(() =>
+    loadDashboardLayout()
+  );
+  const [isEditingDashboard, setIsEditingDashboard] = useState(false);
+  const [draggingWidgetId, setDraggingWidgetId] = useState<DashboardWidgetId | null>(null);
+  const [dragOverWidgetId, setDragOverWidgetId] = useState<DashboardWidgetId | null>(null);
+  const [demoFlashActive, setDemoFlashActive] = useState(false);
+  const [demoFlashProgress, setDemoFlashProgress] = useState<FlashProgressEvent | null>(null);
+  const [demoFlashBatteryV, setDemoFlashBatteryV] = useState<number>(12.6);
+
+  useEffect(() => {
+    if (!demoFlashActive) {
+      setDemoFlashProgress(null);
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 2400) {
+        const countdown = Math.max(1, Math.ceil((2400 - elapsed) / 800));
+        setDemoFlashBatteryV(Number((12.65 + Math.sin(elapsed / 300) * 0.12).toFixed(2)));
+        setDemoFlashProgress({
+          phase: 'pre-write',
+          percentage: 0,
+          writtenBlocks: 0,
+          totalBlocks: 512,
+          countdown,
+        });
+        return;
+      }
+      const writeElapsed = elapsed - 2400;
+      const writeDuration = 8000;
+      if (writeElapsed < writeDuration) {
+        const ratio = writeElapsed / writeDuration;
+        const percentage = Math.min(100, Math.round(ratio * 100));
+        const writtenBlocks = Math.min(512, Math.round(ratio * 512));
+        const etaSeconds = Math.max(1, Math.ceil((writeDuration - writeElapsed) / 1000));
+        setDemoFlashBatteryV(Number((12.52 + Math.sin(elapsed / 420) * 0.14).toFixed(2)));
+        setDemoFlashProgress({
+          phase: 'writing',
+          percentage,
+          writtenBlocks,
+          totalBlocks: 512,
+          etaSeconds,
+        });
+        return;
+      }
+      if (writeElapsed < writeDuration + 1400) {
+        setDemoFlashBatteryV(12.7);
+        setDemoFlashProgress({
+          phase: 'writing',
+          percentage: 100,
+          writtenBlocks: 512,
+          totalBlocks: 512,
+          etaSeconds: 0,
+        });
+        return;
+      }
+      window.clearInterval(timer);
+      setDemoFlashActive(false);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [demoFlashActive]);
+
+  useEffect(() => {
+    saveDashboardLayout(dashboardLayout);
+  }, [dashboardLayout]);
+
+  const handleSetDashboardMode = useCallback((displayMode: DashboardDisplayMode) => {
+    setDashboardLayout((prev) => ({ ...prev, displayMode }));
+  }, []);
+
+  const handleSetDashboardColumns = useCallback((gridColumns: 1 | 2) => {
+    setDashboardLayout((prev) => ({ ...prev, gridColumns }));
+  }, []);
+
+  const handleReorderDashboardWidgets = useCallback((fromIndex: number, toIndex: number) => {
+    setDashboardLayout((prev) => ({
+      ...prev,
+      widgets: reorderItems(prev.widgets, fromIndex, toIndex),
+    }));
+  }, []);
+
+  const handleMoveDashboardWidget = useCallback((index: number, delta: number) => {
+    setDashboardLayout((prev) => ({
+      ...prev,
+      widgets: moveItemByOffset(prev.widgets, index, delta),
+    }));
+  }, []);
+
+  const handleToggleDashboardWidgetVisibility = useCallback((id: DashboardWidgetId) => {
+    setDashboardLayout((prev) => ({
+      ...prev,
+      widgets: prev.widgets.map((w) => (w.id === id ? { ...w, visible: !w.visible } : w)),
+    }));
+  }, []);
+
+  const handleToggleDashboardWidgetSpan = useCallback((id: DashboardWidgetId) => {
+    setDashboardLayout((prev) => ({
+      ...prev,
+      widgets: prev.widgets.map((w) =>
+        w.id === id ? { ...w, span: w.span === 'full' ? 'half' : 'full' } : w
+      ),
+    }));
+  }, []);
+
+  const handleResetDashboardLayout = useCallback(() => {
+    setDashboardLayout(cloneDefaultDashboardLayout());
+  }, []);
+
   const [appUiMode, setAppUiMode] = useState<'EASY' | 'PRO'>(() => {
     try {
       const saved = window.localStorage.getItem('bwj_flash_ui_mode');
@@ -3171,7 +3299,9 @@ function UnlockedRemapApp() {
         )}
 
         {!isHorizontalScreen && showAnnouncementBanner && (
-          <div className="mx-4 sm:mx-8 mt-3 rounded-2xl border border-amber-500/45 bg-[#0a0f0c]/95 px-4 py-3.5 space-y-3 text-xs shadow-xl">
+          <div className="mx-4 sm:mx-8 mt-3 space-y-3">
+          <NewYearAnnouncementBanner variant="full" forceOpen onDismiss={() => setShowAnnouncementBanner(false)} />
+          <div className="rounded-2xl border border-amber-500/45 bg-[#0a0f0c]/95 px-4 py-3.5 space-y-3 text-xs shadow-xl">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-amber-300 font-bold">
                 <Megaphone className="h-4 w-4 shrink-0" />
@@ -3260,6 +3390,7 @@ function UnlockedRemapApp() {
               </div>
             )}
           </div>
+          </div>
         )}
 
         {/* Run Summary Confirmation Banner */}
@@ -3323,24 +3454,40 @@ function UnlockedRemapApp() {
             </div>
           )}
 
-          {activeMenu === 'home' && (
-            <div className="space-y-6">
-              {/* Flagship Brand Logo & Slide-Down Topic Hero */}
-              <section
-                aria-label="ECU Remap Overview"
-                className="carbon-panel rounded-2xl border border-emerald-500/35 shadow-[0_24px_60px_-15px_rgba(0,0,0,0.85)] overflow-hidden"
-              >
-                {!hideSignature && (
-                  <div className="relative bg-[radial-gradient(ellipse_at_top,_rgba(16,185,129,0.2),_#030605_75%)] border-b border-emerald-500/25 p-3 sm:p-5">
-                    <BwjMenuBannerLogo
-                      subtitle={
-                        kline.isConnected && kline.ecmInfo
-                          ? detectedEcuDisplayLabel
-                          : 'BWJ REMAP · จูนกล่อง Honda & อัดไฟล์ .BIN ผ่านสาย OTG'
-                      }
-                    />
-                  </div>
-                )}
+          {activeMenu === 'home' && (() => {
+            const visibleWidgets = dashboardLayout.widgets.filter(
+              (w) =>
+                w.visible &&
+                w.id !== 'sensor_charts' &&
+                (w.id !== 'admin_banner' || accessState.isAdmin)
+            );
+            const isCompactMode = dashboardLayout.displayMode === 'compact';
+            const isWideMode = dashboardLayout.displayMode === 'wide';
+            const gridGapClass = isCompactMode ? 'gap-4' : 'gap-6';
+            const gridColClass =
+              dashboardLayout.gridColumns === 2 && !isWideMode
+                ? 'grid-cols-1 lg:grid-cols-2'
+                : 'grid-cols-1';
+
+            const renderWidgetContent = (widgetId: DashboardWidgetId): React.ReactNode => {
+              switch (widgetId) {
+                case 'hero':
+                  return (
+                    <section
+                      aria-label="ECU Remap Overview"
+                      className="carbon-panel rounded-2xl border border-emerald-500/35 shadow-[0_24px_60px_-15px_rgba(0,0,0,0.85)] overflow-hidden"
+                    >
+                      {!hideSignature && !isCompactMode && (
+                        <div className="relative bg-[radial-gradient(ellipse_at_top,_rgba(16,185,129,0.2),_#030605_75%)] border-b border-emerald-500/25 p-3 sm:p-5">
+                          <BwjMenuBannerLogo
+                            subtitle={
+                              kline.isConnected && kline.ecmInfo
+                                ? detectedEcuDisplayLabel
+                                : 'BWJ REMAP · จูนกล่อง Honda & อัดไฟล์ .BIN ผ่านสาย OTG'
+                            }
+                          />
+                        </div>
+                      )}
 
                 <div className="p-5 sm:p-7 bg-gradient-to-br from-[#061810]/82 via-[#050d09]/88 to-[#030605]/92 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
@@ -3412,6 +3559,18 @@ function UnlockedRemapApp() {
                       <span>โลโก้พื้นหลังตัวเอง</span>
                     </button>
 
+                    {session?.phone === '0614524781' && (
+                      <button
+                        type="button"
+                        disabled={kline.isFlashing}
+                        onClick={() => setDemoFlashActive(true)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-violet-400/50 bg-violet-500/15 hover:bg-violet-500/25 disabled:opacity-45 px-3.5 py-2.5 text-xs font-bold text-violet-100 transition-colors whitespace-nowrap min-h-[42px]"
+                      >
+                        <Gauge className="h-4 w-4 shrink-0 text-violet-300" />
+                        <span>ทดลองอัด (Defi)</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => navigateTo('menu4_tuning')}
@@ -3423,21 +3582,26 @@ function UnlockedRemapApp() {
                   </div>
                 </div>
               </section>
-
-              <EcuStatusReadCard
-                kline={kline}
-                latestReadEcu={latestReadEcu}
-                onClearLatestReadEcu={handleClearLatestReadEcu}
-                onOpenWirelessModal={() =>
-                  setWirelessModalState({
-                    open: true,
-                    tab: kline.connectionType === 'WIFI' ? 'WIFI' : 'BLUETOOTH',
-                  })
-                }
-              />
-
-              {/* Quick-Access Core Menus (Single Elevation Grid) */}
-              <section aria-label="เมนูหลัก" className="space-y-3.5">
+                  );
+                case 'ecu_status':
+                  return (
+                    <EcuStatusReadCard
+                      kline={kline}
+                      latestReadEcu={latestReadEcu}
+                      onClearLatestReadEcu={handleClearLatestReadEcu}
+                      onOpenWirelessModal={() =>
+                        setWirelessModalState({
+                          open: true,
+                          tab: kline.connectionType === 'WIFI' ? 'WIFI' : 'BLUETOOTH',
+                        })
+                      }
+                    />
+                  );
+                case 'sensor_charts':
+                  return null;
+                case 'quick_menus':
+                  return (
+                    <section aria-label="เมนูหลัก" className="space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="font-display text-lg sm:text-xl font-bold text-white">
@@ -3641,54 +3805,219 @@ function UnlockedRemapApp() {
                     );
                   })}
                 </div>
-              </section>
+                    </section>
+                  );
+                case 'admin_banner':
+                  return accessState.isAdmin ? (
+                    <section className="rounded-2xl border border-amber-500/40 carbon-panel p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 h-full">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+                          <ShieldCheck className="h-4 w-4 shrink-0" />
+                          <span>ระบบแอดมิน · ออกรหัสเข้าใช้งานให้ลูกค้า</span>
+                        </div>
+                        <h3 className="font-display text-base sm:text-lg font-bold text-white">
+                          สร้างรหัสส่งแชทให้ลูกค้า &amp; ตรวจสอบเวลาใช้งาน
+                        </h3>
+                        <p className="text-xs text-neutral-300">
+                          กดออกรหัสใน 1 คลิก ต่ออายุ (+วัน / รีเซ็ตวัน) ระงับรหัส และแก้ไขข้อความช่องทางทักขอรหัสได้ทันที
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('admin_console')}
+                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2.5 text-xs font-bold text-[#04110A] transition-colors whitespace-nowrap shrink-0 min-h-[44px]"
+                      >
+                        <KeyRound className="h-4 w-4 shrink-0" />
+                        <span>ออกรหัสให้ลูกค้า</span>
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                      </button>
+                    </section>
+                  ) : null;
+                case 'kline_compare':
+                  return (
+                    <KlineLogComparePanel
+                      currentLogs={kline.logs}
+                      activeHeader={kline.activeHeader}
+                      isConnected={kline.isConnected}
+                      defaultCollapsed={true}
+                    />
+                  );
+                case 'issue_report':
+                  return (
+                    <IssueReportGroupPanel
+                      defaultVehicleModel={activeEcuProfile.modelName}
+                      defaultEcuCode={activeEcuProfile.code}
+                      defaultHeaderMode={
+                        kline.headerMode === 'auto'
+                          ? `AUTO (${kline.activeHeader})`
+                          : kline.activeHeader
+                      }
+                      defaultEcmId={kline.ecmInfo?.ecmId ?? ''}
+                      otgConnected={kline.isConnected}
+                    />
+                  );
+              }
+            };
 
-              {accessState.isAdmin && (
-                <section className="rounded-2xl border border-amber-500/40 carbon-panel p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
-                      <ShieldCheck className="h-4 w-4 shrink-0" />
-                      <span>ระบบแอดมิน · ออกรหัสเข้าใช้งานให้ลูกค้า</span>
-                    </div>
-                    <h3 className="font-display text-base sm:text-lg font-bold text-white">
-                      สร้างรหัสส่งแชทให้ลูกค้า &amp; ตรวจสอบเวลาใช้งาน
-                    </h3>
-                    <p className="text-xs text-neutral-300">
-                      กดออกรหัสใน 1 คลิก ต่ออายุ (+วัน / รีเซ็ตวัน) ระงับรหัส และแก้ไขข้อความช่องทางทักขอรหัสได้ทันที
+            return (
+              <div className={isCompactMode ? 'space-y-4' : 'space-y-5'}>
+                <NewYearAnnouncementBanner variant="full" />
+                {visibleWidgets.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-emerald-500/30 bg-black/35 p-10 text-center space-y-2">
+                    <p className="text-sm font-semibold text-neutral-200">
+                      ซ่อนวิดเจ็ตหน้าแดชบอร์ดไว้ทั้งหมดแล้ว
+                    </p>
+                    <p className="text-xs text-neutral-400">
+                      กดปุ่ม “จัดเรียงวิดเจ็ตและกราฟ” ด้านบนเพื่อเลือกแสดงวิดเจ็ตหรือรีเซ็ตค่าเริ่มต้น
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('admin_console')}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2.5 text-xs font-bold text-[#04110A] transition-colors whitespace-nowrap shrink-0 min-h-[44px]"
-                  >
-                    <KeyRound className="h-4 w-4 shrink-0" />
-                    <span>ออกรหัสให้ลูกค้า</span>
-                    <ArrowRight className="h-3.5 w-3.5 shrink-0" />
-                  </button>
-                </section>
-              )}
+                ) : (
+                  <div className={`grid ${gridColClass} ${gridGapClass}`}>
+                    {visibleWidgets.map((widget) => {
+                      const fullIndex = dashboardLayout.widgets.findIndex(
+                        (w) => w.id === widget.id
+                      );
+                      const meta = DASHBOARD_WIDGET_META[widget.id];
+                      const canHalf =
+                        dashboardLayout.gridColumns === 2 &&
+                        !isWideMode &&
+                        Boolean(meta.allowHalf);
+                      const colSpanClass =
+                        dashboardLayout.gridColumns === 2 && !isWideMode
+                          ? canHalf && widget.span === 'half'
+                            ? 'lg:col-span-1'
+                            : 'lg:col-span-2'
+                          : '';
+                      const isDragTarget =
+                        dragOverWidgetId === widget.id && draggingWidgetId !== widget.id;
 
-              <KlineLogComparePanel
-                currentLogs={kline.logs}
-                activeHeader={kline.activeHeader}
-                isConnected={kline.isConnected}
-                defaultCollapsed={true}
-              />
+                      return (
+                        <div
+                          key={widget.id}
+                          draggable={isEditingDashboard}
+                          onDragStart={(e) => {
+                            if (!isEditingDashboard) return;
+                            setDraggingWidgetId(widget.id);
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', widget.id);
+                          }}
+                          onDragOver={(e) => {
+                            if (
+                              !isEditingDashboard ||
+                              !draggingWidgetId ||
+                              draggingWidgetId === widget.id
+                            ) {
+                              return;
+                            }
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            setDragOverWidgetId(widget.id);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverWidgetId === widget.id) setDragOverWidgetId(null);
+                          }}
+                          onDrop={(e) => {
+                            if (!isEditingDashboard) return;
+                            e.preventDefault();
+                            if (draggingWidgetId && draggingWidgetId !== widget.id) {
+                              const fromIdx = dashboardLayout.widgets.findIndex(
+                                (w) => w.id === draggingWidgetId
+                              );
+                              if (fromIdx !== -1 && fullIndex !== -1) {
+                                handleReorderDashboardWidgets(fromIdx, fullIndex);
+                              }
+                            }
+                            setDraggingWidgetId(null);
+                            setDragOverWidgetId(null);
+                          }}
+                          onDragEnd={() => {
+                            setDraggingWidgetId(null);
+                            setDragOverWidgetId(null);
+                          }}
+                          className={`rounded-2xl transition-all ${colSpanClass} ${
+                            isEditingDashboard
+                              ? isDragTarget
+                                ? 'ring-2 ring-emerald-400 bg-emerald-500/5'
+                                : draggingWidgetId === widget.id
+                                ? 'opacity-50'
+                                : 'ring-1 ring-dashed ring-emerald-500/40'
+                              : ''
+                          }`}
+                        >
+                          {isEditingDashboard && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b border-emerald-500/20 bg-[#05120c]/95 rounded-t-2xl">
+                              <div className="inline-flex items-center gap-2 text-xs font-bold text-emerald-200 cursor-grab active:cursor-grabbing min-w-0">
+                                <GripVertical className="h-4 w-4 text-emerald-400 shrink-0" />
+                                <span className="truncate">{meta.label}</span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleMoveDashboardWidget(fullIndex, -1)}
+                                  disabled={fullIndex <= 0}
+                                  title="เลื่อนขึ้น"
+                                  aria-label={`เลื่อน ${meta.label} ขึ้น`}
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-neutral-200 hover:border-emerald-400/50 hover:text-emerald-200 disabled:opacity-30 transition-colors"
+                                >
+                                  <ArrowUp className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleMoveDashboardWidget(fullIndex, 1)}
+                                  disabled={fullIndex >= dashboardLayout.widgets.length - 1}
+                                  title="เลื่อนลง"
+                                  aria-label={`เลื่อน ${meta.label} ลง`}
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-neutral-200 hover:border-emerald-400/50 hover:text-emerald-200 disabled:opacity-30 transition-colors"
+                                >
+                                  <ArrowDown className="h-3.5 w-3.5" />
+                                </button>
+                                {canHalf && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleDashboardWidgetSpan(widget.id)}
+                                    title={
+                                      widget.span === 'full' ? 'ปรับเป็นครึ่งแถว' : 'ขยายเต็มแถว'
+                                    }
+                                    aria-label={`สลับความกว้าง ${meta.label}`}
+                                    className="inline-flex h-8 px-2 items-center gap-1 rounded-lg border border-white/10 bg-white/5 text-[11px] font-medium text-neutral-200 hover:border-cyan-400/50 hover:text-cyan-200 transition-colors"
+                                  >
+                                    {widget.span === 'full' ? (
+                                      <>
+                                        <Minimize2 className="h-3 w-3 shrink-0" />
+                                        <span>ครึ่งแถว</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Maximize2 className="h-3 w-3 shrink-0" />
+                                        <span>เต็มแถว</span>
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleToggleDashboardWidgetVisibility(widget.id)
+                                  }
+                                  title="ซ่อนวิดเจ็ตนี้"
+                                  aria-label={`ซ่อน ${meta.label}`}
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-neutral-300 hover:border-red-400/50 hover:text-red-300 transition-colors"
+                                >
+                                  <EyeOff className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
 
-              <IssueReportGroupPanel
-                defaultVehicleModel={activeEcuProfile.modelName}
-                defaultEcuCode={activeEcuProfile.code}
-                defaultHeaderMode={
-                  kline.headerMode === 'auto'
-                    ? `AUTO (${kline.activeHeader})`
-                    : kline.activeHeader
-                }
-                defaultEcmId={kline.ecmInfo?.ecmId ?? ''}
-                otgConnected={kline.isConnected}
-              />
-            </div>
-          )}
+                          {renderWidgetContent(widget.id)}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {activeMenu === 'admin_console' && <AdminCodeConsolePage />}
 
@@ -4439,6 +4768,8 @@ function UnlockedRemapApp() {
         kline={guardedKline}
         activeEcuCode={activeEcuProfile.code}
         latestReadEcu={latestReadEcu}
+        batteryV={effectiveLiveTelemetry.batteryV}
+        isOwner={session?.phone === '0614524781'}
         activeTuningBin={
           activeBinWorkspace.binBytes
             ? {
@@ -4539,8 +4870,11 @@ function UnlockedRemapApp() {
       />
 
       <FlashSafetyOverlay
-        isFlashing={kline.isFlashing}
-        progress={kline.progress}
+        isFlashing={kline.isFlashing || demoFlashActive}
+        progress={kline.isFlashing ? kline.progress : demoFlashProgress}
+        batteryV={kline.isFlashing ? effectiveLiveTelemetry.batteryV : demoFlashBatteryV}
+        isDemo={!kline.isFlashing && demoFlashActive}
+        onStopDemo={() => setDemoFlashActive(false)}
       />
     </div>
   );

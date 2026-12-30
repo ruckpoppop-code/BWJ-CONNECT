@@ -25,6 +25,7 @@ import {
 import { formatFuelValue } from '../utils/storage';
 import { TableColorGradientConfig } from '../utils/themeColors';
 import { resolveCalibratedAfr } from '../lib/scooterAfHelper';
+import { resolveAfrGaugeVisual } from '../lib/afrGaugeVisuals';
 import { LiveAfrTableGrid } from './LiveAfrTableGrid';
 import type { LatestReadEcuSnapshot } from './EcuStatusReadCard';
 import {
@@ -324,14 +325,15 @@ export const GiornoLiveMonitorModal: React.FC<GiornoLiveMonitorModalProps> = ({
 
   const displayAfr = resolveCalibratedAfr(activeLive, 'NARROWBAND_STOCK') || activeLive.afr;
   const afrValid = isEngineDataPresent && displayAfr > 6 && displayAfr <= 22;
+  const afrVisual = resolveAfrGaugeVisual(displayAfr, isEngineDataPresent, effectiveFuelUnit);
 
   const afrTone = !afrValid
     ? { label: 'รอค่า O2', colorClass: 'text-slate-400', barColor: 'bg-slate-600' }
     : displayAfr < 12.2
     ? { label: 'หนาจัด', colorClass: 'text-cyan-300', barColor: 'bg-cyan-400' }
-    : displayAfr <= 13.4
+    : displayAfr <= 13.5
     ? { label: 'แรงบิด', colorClass: 'text-emerald-300', barColor: 'bg-emerald-400' }
-    : displayAfr <= 14.9
+    : displayAfr <= 15.0
     ? { label: 'สมดุล', colorClass: 'text-teal-200', barColor: 'bg-teal-400' }
     : { label: 'บาง', colorClass: 'text-amber-300', barColor: 'bg-amber-400' };
 
@@ -871,26 +873,102 @@ export const GiornoLiveMonitorModal: React.FC<GiornoLiveMonitorModalProps> = ({
                   </div>
                 </div>
 
-                {/* AFR Digital Block */}
-                <div className="md:col-span-3 rounded-xl border border-emerald-500/20 bg-[#02070b] px-4 py-3 flex flex-col justify-between">
-                  <div className="flex items-center justify-between text-[11px] font-mono-num">
+                {/* AFR / LAMBDA Digital Block */}
+                <div
+                  className={`md:col-span-3 relative overflow-hidden rounded-xl border px-4 py-3 flex flex-col justify-between bwj-afr-transition ${
+                    afrVisual.isOptimal ? 'bwj-afr-gradient-flow' : ''
+                  }`}
+                  style={{
+                    borderColor: afrVisual.borderColor,
+                    backgroundImage: afrVisual.surfaceGradient,
+                    boxShadow: afrVisual.isOptimal
+                      ? '0 0 26px rgba(16, 185, 129, 0.22), inset 0 0 18px rgba(16, 185, 129, 0.12)'
+                      : 'none',
+                  }}
+                >
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-0 bwj-afr-transition ${
+                      afrVisual.isOptimal ? 'bwj-afr-optimal-aura opacity-100' : 'opacity-20'
+                    }`}
+                    style={{ background: afrVisual.auraGradient }}
+                  />
+
+                  <div className="relative z-10 flex items-center justify-between text-[11px] font-mono-num">
                     <span className="font-bold tracking-wider text-emerald-300">
                       {effectiveFuelUnit}
                     </span>
-                    <span className={`font-bold ${afrTone.colorClass}`}>
-                      {afrTone.label}
+                    <span
+                      className={`inline-flex items-center gap-1.5 font-bold bwj-afr-transition ${afrTone.colorClass}`}
+                    >
+                      {afrVisual.isOptimal && (
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 rounded-full bg-emerald-300 bwj-afr-dot-pulse"
+                        />
+                      )}
+                      <span>{afrVisual.isOptimal ? afrVisual.label : afrTone.label}</span>
                     </span>
                   </div>
-                  <div className="my-1.5 flex items-baseline justify-between gap-2">
+
+                  <div className="relative z-10 my-1.5 flex items-baseline justify-between gap-2">
                     <span
-                      className={`font-mono-num tabular-nums text-4xl sm:text-5xl font-bold tracking-tight leading-none ${
-                        afrValid ? afrTone.colorClass : 'text-neutral-500'
+                      className={`font-mono-num tabular-nums text-4xl sm:text-5xl font-bold tracking-tight leading-none bwj-afr-transition ${
+                        afrValid ? afrVisual.textColorClass : 'text-neutral-500'
                       }`}
                     >
                       {afrValid ? formatFuelValue(displayAfr, effectiveFuelUnit) : '--.-'}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-[11px] font-mono-num text-neutral-400">
+
+                  {/* Embedded live AFR/Lambda stoichiometry bar with optimal sweet-spot bands */}
+                  <div className="relative z-10 my-1.5 space-y-1">
+                    <div
+                      className="relative h-2 w-full rounded-full border border-white/15 bwj-afr-transition"
+                      style={{ backgroundImage: afrVisual.spectrumGradient }}
+                    >
+                      <div
+                        aria-hidden="true"
+                        className={`absolute inset-y-0 rounded-sm border border-emerald-200/70 bg-emerald-300/25 bwj-afr-transition ${
+                          afrVisual.zone === 'OPTIMAL_POWER' ? 'bwj-afr-zone-band-pulse' : 'opacity-50'
+                        }`}
+                        style={{
+                          left: `${afrVisual.powerZoneRangePct.left}%`,
+                          width: `${afrVisual.powerZoneRangePct.width}%`,
+                        }}
+                      />
+                      <div
+                        aria-hidden="true"
+                        className={`absolute inset-y-0 rounded-sm border border-teal-200/70 bg-teal-300/25 bwj-afr-transition ${
+                          afrVisual.zone === 'OPTIMAL_STOICH' ? 'bwj-afr-zone-band-pulse' : 'opacity-50'
+                        }`}
+                        style={{
+                          left: `${afrVisual.stoichZoneRangePct.left}%`,
+                          width: `${afrVisual.stoichZoneRangePct.width}%`,
+                        }}
+                      />
+                      {afrValid && (
+                        <>
+                          {afrVisual.isOptimal && (
+                            <div
+                              aria-hidden="true"
+                              className="absolute top-1/2 h-4 w-4 rounded-full bg-emerald-300/45 blur-[3px] bwj-afr-marker-pulse pointer-events-none"
+                              style={{ left: `${afrVisual.markerPct}%` }}
+                            />
+                          )}
+                          <div
+                            className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3.5 w-1.5 rounded-sm bg-white border border-[#02070b] transition-[left] duration-300 ease-out"
+                            style={{
+                              left: `${afrVisual.markerPct}%`,
+                              boxShadow: afrVisual.markerGlowShadow,
+                            }}
+                          />
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="relative z-10 flex items-center justify-between text-[11px] font-mono-num text-neutral-400">
                     <span>O2 Sensor</span>
                     <span className="text-cyan-200">
                       {isEngineDataPresent &&

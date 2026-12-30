@@ -38,7 +38,7 @@ const VALID_DEVICE_ID_REGEX = /^[a-zA-Z0-9_-]{12,64}$/;
 const MAX_PERMANENT_PHONE_SLOTS = 20;
 const AUTO_EXTEND_COOLDOWN_MS = 60 * 60 * 1000;
 const MS_PER_HOUR = 60 * 60 * 1000;
-const CURRENT_APP_VERSION = '2026.12.14-1';
+const CURRENT_APP_VERSION = '2026.12.30-1';
 const MAINTENANCE_ADMIN_ALLOWED_PHONE = '0636417425';
 const MAINTENANCE_RIDER_CODE = 'RIDERREMAP';
 const DEFAULT_MAINTENANCE_TITLE = 'ป้ายประกาศปิดปรับปรุงระบบชั่วคราว';
@@ -47,7 +47,7 @@ const DEFAULT_MAINTENANCE_MESSAGE =
 const LEGACY_DEFAULT_ANNOUNCEMENT =
   'อัปเดตเวอร์ชันใหม่: ลิงก์เข้าแชท LINE แอดมิน และคลังบันทึกปรับจูนพร้อมใช้งานแล้ว!';
 const DEFAULT_RELEASE_ANNOUNCEMENT =
-  'เปิดทดสอบระบบ BWJ REMAP เวอร์ชันล่าสุดแล้ว (รองรับทั้งรถเกียร์และรถออโต้เต็มประสิทธิภาพ)';
+  'สวัสดีปีใหม่ 2570! อัปเดตใหม่: ตารางจูนเวลาฉีด (ms), โหมดจูนตอนสตาร์ท (ตามรอบสด), เกจ์ AFR/Lambda เรืองแสงตามโซน, เกจ์ Defi คู่ & แสงเลเซอร์, ESP32 BLE และปุ่มจดจำรหัส';
 
 function resolvePublicShareUrl(): string {
   const raw = process.env.APP_URL?.trim() ?? '';
@@ -153,6 +153,7 @@ export type AdminAuditAction =
   | 'RESET_DEVICE'
   | 'AUTO_EXTEND'
   | 'AUDIT_CHECK_KEYS'
+  | 'TRACK_LONG_KEY'
   | 'UPDATE_ISSUE'
   | 'DELETE_ISSUE'
   | 'UPLOAD_VAULT_FILE'
@@ -177,6 +178,10 @@ interface AccessCodeRecord {
   autoExtend?: boolean;
   autoExtendCount?: number;
   lastAutoExtendedAtMs?: number | null;
+  monitoredLongTerm?: boolean;
+  monitoredSinceMs?: number | null;
+  lastMonitoredAtMs?: number | null;
+  monitorCheckCount?: number;
 }
 
 interface PermanentPhoneRecord {
@@ -460,6 +465,36 @@ function createInitialStore(): StoreSchema {
       phone: '0627010336',
       customerName: 'พี่กุล',
       note: 'สิทธิ์ถาวร (เบอร์ลงทะเบียน)',
+      status: 'ACTIVE',
+      createdAtMs: now,
+      lastUsedAtMs: null,
+      updatedAtMs: now,
+    },
+    '0973232381': {
+      slot: 17,
+      phone: '0973232381',
+      customerName: 'ช่างธี สป',
+      note: 'สิทธิ์ถาวร (เบอร์ลงทะเบียน)',
+      status: 'ACTIVE',
+      createdAtMs: now,
+      lastUsedAtMs: null,
+      updatedAtMs: now,
+    },
+    '0909706650': {
+      slot: 18,
+      phone: '0909706650',
+      customerName: 'สมาชิกถาวร #18',
+      note: 'สิทธิ์ถาวร (เบอร์ลงทะเบียน)',
+      status: 'ACTIVE',
+      createdAtMs: now,
+      lastUsedAtMs: null,
+      updatedAtMs: now,
+    },
+    '0614524781': {
+      slot: 19,
+      phone: '0614524781',
+      customerName: 'สมาชิกถาวร #19 (ผ่อน)',
+      note: 'สิทธิ์ถาวร (ผ่อน)',
       status: 'ACTIVE',
       createdAtMs: now,
       lastUsedAtMs: null,
@@ -798,7 +833,63 @@ function saveStore(): void {
   }
 }
 
-if (initialLoad.migrated) {
+const LONG_TERM_MONITOR_DAYS = 15;
+
+function isLongTermKey(record: AccessCodeRecord, now = Date.now()): boolean {
+  if (Number.isFinite(record.planDays) && record.planDays > LONG_TERM_MONITOR_DAYS) {
+    return true;
+  }
+  if (
+    record.expiresAtMs !== null &&
+    record.expiresAtMs - now > LONG_TERM_MONITOR_DAYS * MS_PER_DAY
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function syncLongTermKeyMonitoring(
+  record: AccessCodeRecord,
+  now: number,
+  reason: string,
+  countCheck = true
+): { newlyEnrolled: boolean; updated: boolean } {
+  if (!isLongTermKey(record, now)) {
+    return { newlyEnrolled: false, updated: false };
+  }
+  const newlyEnrolled = !record.monitoredLongTerm;
+  record.monitoredLongTerm = true;
+  if (!record.monitoredSinceMs) {
+    record.monitoredSinceMs = now;
+  }
+  if (newlyEnrolled || countCheck) {
+    record.lastMonitoredAtMs = now;
+    record.monitorCheckCount = (record.monitorCheckCount ?? 0) + 1;
+  }
+  if (newlyEnrolled) {
+    const remainingDays =
+      record.expiresAtMs !== null
+        ? Math.max(0, Math.ceil((record.expiresAtMs - now) / MS_PER_DAY))
+        : record.planDays;
+    appendAuditLog(
+      'TRACK_LONG_KEY',
+      record.code,
+      `จดจำคีย์ระยะยาว ${record.code} (${record.planDays} วัน / เหลือ ${remainingDays} วัน) เข้าสู่ระบบตรวจสอบตลอดเวลา · ${reason}`
+    );
+  }
+  return { newlyEnrolled, updated: newlyEnrolled || countCheck };
+}
+
+let initialLongTermEnrolled = false;
+{
+  const bootNow = Date.now();
+  for (const record of Object.values(store.codes)) {
+    const res = syncLongTermKeyMonitoring(record, bootNow, 'ตรวจสอบตอนเปิดระบบ', false);
+    if (res.newlyEnrolled) initialLongTermEnrolled = true;
+  }
+}
+
+if (initialLoad.migrated || initialLongTermEnrolled) {
   saveStore();
 }
 
@@ -1594,6 +1685,7 @@ async function startServer() {
           existingKey.planDays = Math.min(3650, existingKey.planDays + planDays);
         }
         existingKey.updatedAtMs = now;
+        syncLongTermKeyMonitoring(existingKey, now, 'อนุมัติคำขอต่ออายุ');
         issuedCodeRecord = existingKey;
         target.issuedCode = codeToIssue;
         appendAuditLog(
@@ -1617,6 +1709,7 @@ async function startServer() {
           updatedAtMs: now,
         };
         store.codes[codeToIssue] = issuedCodeRecord;
+        syncLongTermKeyMonitoring(issuedCodeRecord, now, 'อนุมัติคำขอออกคีย์ใหม่');
         target.issuedCode = codeToIssue;
         appendAuditLog(
           'CREATE_CODE',
@@ -1741,6 +1834,7 @@ async function startServer() {
     }
     record.lastUsedAtMs = now;
     record.updatedAtMs = now;
+    syncLongTermKeyMonitoring(record, now, 'เปิดใช้งานคีย์');
     saveStore();
     runAutoExtendCheck(now);
 
@@ -1898,8 +1992,16 @@ async function startServer() {
     ) {
       const codeRec = store.codes[req.session.code];
       const prevUsed = codeRec.lastUsedAtMs || 0;
+      const prevMonitored = codeRec.lastMonitoredAtMs || 0;
       codeRec.lastUsedAtMs = now;
-      if (now - prevUsed >= LAST_USED_SAVE_INTERVAL_MS) {
+      const shouldRecordMonitorCheck = now - prevMonitored >= LAST_USED_SAVE_INTERVAL_MS;
+      const monitorState = syncLongTermKeyMonitoring(
+        codeRec,
+        now,
+        'ตรวจสอบสถานะการใช้งานต่อเนื่อง',
+        shouldRecordMonitorCheck
+      );
+      if (monitorState.newlyEnrolled || monitorState.updated || now - prevUsed >= LAST_USED_SAVE_INTERVAL_MS) {
         saveStore();
       }
     }
@@ -2091,6 +2193,7 @@ async function startServer() {
     };
 
     store.codes[code] = record;
+    syncLongTermKeyMonitoring(record, now, 'สร้างคีย์ใหม่');
     appendAuditLog(
       'CREATE_CODE',
       code,
@@ -2142,6 +2245,7 @@ async function startServer() {
         updatedAtMs: now,
       };
       store.codes[code] = record;
+      syncLongTermKeyMonitoring(record, now, 'สร้างคีย์แบบชุด');
       created.push(record);
     }
 
@@ -2202,6 +2306,7 @@ async function startServer() {
       target.planDays = resetFromNow ? days : Math.min(3650, target.planDays + days);
     }
     target.updatedAtMs = now;
+    syncLongTermKeyMonitoring(target, now, resetFromNow ? 'รีเซ็ตวันคีย์' : 'ต่ออายุคีย์');
 
     appendAuditLog(
       resetFromNow ? 'RESET_DAYS' : 'EXTEND_DAYS',
@@ -2340,6 +2445,12 @@ async function startServer() {
         recordRepaired = true;
       }
 
+      const monitorRes = syncLongTermKeyMonitoring(record, now, 'ตรวจเช็คคีย์ทั้งระบบ', true);
+      if (monitorRes.newlyEnrolled) {
+        issues.push(`จดจำคีย์ระยะยาว (>15 วัน) ${record.code} เข้าสู่ระบบตรวจสอบตลอดเวลา`);
+        recordRepaired = true;
+      }
+
       if (recordRepaired) {
         record.updatedAtMs = now;
         repairedCount += 1;
@@ -2380,11 +2491,13 @@ async function startServer() {
     let suspendedCount = 0;
     let boundDeviceCount = 0;
     let autoExtendEnabledCount = 0;
+    let monitoredLongTermCount = 0;
 
     const allCodes = Object.values(store.codes).sort((a, b) => b.createdAtMs - a.createdAtMs);
     for (const c of allCodes) {
       if (c.boundDeviceId) boundDeviceCount += 1;
       if (isAutoExtendActiveForCode(c, store.systemConfig)) autoExtendEnabledCount += 1;
+      if (c.monitoredLongTerm || isLongTermKey(c, now)) monitoredLongTermCount += 1;
 
       if (c.status === 'SUSPENDED') {
         suspendedCount += 1;
@@ -2404,7 +2517,7 @@ async function startServer() {
     appendAuditLog(
       'AUDIT_CHECK_KEYS',
       'ALL_KEYS',
-      `ตรวจเช็คทั้งหมด ${allCodes.length} คีย์ / ${phoneList.length} เบอร์ถาวร · ซ่อม ${repairedCount} รายการ · เพิ่มวันอัตโนมัติ ${autoExtendedCodes.length} คีย์`
+      `ตรวจเช็คทั้งหมด ${allCodes.length} คีย์ (ติดตาม >15 วัน ${monitoredLongTermCount} คีย์) / ${phoneList.length} เบอร์ถาวร · ซ่อม ${repairedCount} รายการ · เพิ่มวันอัตโนมัติ ${autoExtendedCodes.length} คีย์`
     );
     saveStore();
 
@@ -2419,6 +2532,7 @@ async function startServer() {
       suspendedCount,
       boundDeviceCount,
       autoExtendEnabledCount,
+      monitoredLongTermCount,
       repairedCount,
       autoExtendedCount: autoExtendedCodes.length,
       autoExtendedCodes,
@@ -2473,6 +2587,7 @@ async function startServer() {
         target.planDays = Math.min(3650, (target.planDays || 0) + days);
       }
       target.updatedAtMs = now;
+      syncLongTermKeyMonitoring(target, now, 'เพิ่มวันแบบกลุ่ม');
       extendedCodes.push(target.code);
     }
 

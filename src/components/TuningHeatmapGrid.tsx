@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Crosshair,
   Flame,
   Gauge,
   Grid,
@@ -45,6 +46,9 @@ import {
   SelectedTuningCellInfo,
   SyncTuningLayer,
 } from '../lib/romCodeSync';
+import { resolveCalibratedAfr } from '../lib/scooterAfHelper';
+import { resolveAfrGaugeVisual } from '../lib/afrGaugeVisuals';
+import { formatFuelValue } from '../utils/storage';
 
 interface TuningHeatmapGridProps {
   mapData: MapTableData;
@@ -67,7 +71,7 @@ interface TuningHeatmapGridProps {
 }
 
 type TuningLayer = SyncTuningLayer;
-type FuelDisplayMode = 'TRIM' | 'TARGET';
+type FuelDisplayMode = 'TRIM' | 'TARGET' | 'INJ_MS';
 type IgnDisplayMode = 'BTDC' | 'OFFSET';
 
 function findNearestIdx(bins: number[], value: number): number {
@@ -180,6 +184,26 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
   // Active tune step size (for the - / + stepper)
   const [stepSize, setStepSize] = useState<number>(1);
   const [directSetInput, setDirectSetInput] = useState<string>('');
+  const [liveFollowMode, setLiveFollowMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('bwj_live_follow_tune_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const isDirectInputFocusedRef = useRef<boolean>(false);
+
+  const toggleLiveFollowMode = () => {
+    setLiveFollowMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('bwj_live_follow_tune_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const suppressNextClickRef = useRef<boolean>(false);
@@ -266,7 +290,7 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
 
   // Reset sensible step size when layer/display mode switches
   useEffect(() => {
-    if (activeLayer === 'FUEL' && fuelDisplayMode === 'TARGET') {
+    if (activeLayer === 'FUEL' && (fuelDisplayMode === 'TARGET' || fuelDisplayMode === 'INJ_MS')) {
       setStepSize(0.1);
     } else if (activeLayer === 'IGNITION' || activeLayer === 'SHIFT_IGN') {
       setStepSize(0.5);
@@ -353,6 +377,44 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
     return Number(Math.max(-15, Math.min(20, diff)).toFixed(1));
   };
 
+  const getStockBaseInjMs = (
+    rowIdx: number,
+    totalRows = rows.length,
+    colIdx = 0,
+    totalCols = cols.length
+  ): number => {
+    const tpsNorm = totalRows <= 1 ? 0 : Math.max(0, Math.min(1, rowIdx / (totalRows - 1)));
+    const rpmNorm = totalCols <= 1 ? 0 : Math.max(0, Math.min(1, colIdx / (totalCols - 1)));
+    // Representative Honda PGM-FI base injector pulse width curve (ms): ~1.80ms idle up to ~8.60ms WOT/high-RPM
+    const baseMs = 1.8 + tpsNorm * 5.2 + rpmNorm * (0.45 + tpsNorm * 1.15);
+    return Number(baseMs.toFixed(2));
+  };
+
+  const trimToInjMs = (
+    trim: number,
+    rowIdx: number,
+    colIdx: number,
+    totalRows = rows.length,
+    totalCols = cols.length
+  ): number => {
+    const safeTrim = Number.isFinite(trim) ? trim : 0;
+    const baseMs = getStockBaseInjMs(rowIdx, totalRows, colIdx, totalCols);
+    return Number(Math.max(0.8, Math.min(14.0, baseMs * (1 + safeTrim / 100))).toFixed(2));
+  };
+
+  const injMsToTrim = (
+    injMs: number,
+    rowIdx: number,
+    colIdx: number,
+    totalRows = rows.length,
+    totalCols = cols.length
+  ): number => {
+    const baseMs = Math.max(0.5, getStockBaseInjMs(rowIdx, totalRows, colIdx, totalCols));
+    const safeMs = Number.isFinite(injMs) ? Math.max(0.8, Math.min(14.0, injMs)) : baseMs;
+    const rawTrim = ((safeMs / baseMs) - 1) * 100;
+    return Number(Math.max(-30, Math.min(45, rawTrim)).toFixed(1));
+  };
+
   const getCellHeatStyle = (
     val: number,
     layer: TuningLayer,
@@ -375,14 +437,17 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
 
   // Precompute all formatted labels and RGB gradient styles only when table values/theme change (zero color math on live telemetry ticks)
   const precomputedCells = useMemo(() => {
+    const rowCount = rows.length;
     const colCount = cols.length;
-    return currentMatrix.map((rowArr) =>
+    return currentMatrix.map((rowArr, rIdx) =>
       rowArr.map((rawVal, cIdx) => {
         const displayVal =
           activeLayer === 'FUEL' && fuelDisplayMode === 'TARGET'
             ? fuelUnit === 'LAMBDA'
               ? Number((trimToAfr(rawVal) / 14.7).toFixed(2))
               : trimToAfr(rawVal)
+            : activeLayer === 'FUEL' && fuelDisplayMode === 'INJ_MS'
+            ? trimToInjMs(rawVal, rIdx, cIdx, rowCount, colCount)
             : activeLayer === 'IGNITION' && ignDisplayMode === 'BTDC'
             ? offsetToBtdc(rawVal, cIdx, colCount)
             : rawVal;
@@ -392,6 +457,8 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
             ? fuelUnit === 'LAMBDA'
               ? `${displayVal}λ`
               : `${displayVal}`
+            : activeLayer === 'FUEL' && fuelDisplayMode === 'INJ_MS'
+            ? `${displayVal.toFixed(2)}`
             : activeLayer === 'FUEL' && fuelDisplayMode === 'TRIM'
             ? `${displayVal > 0 ? `+${displayVal}` : displayVal}%`
             : activeLayer === 'IGNITION'
@@ -412,6 +479,7 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
     );
   }, [
     currentMatrix,
+    rows.length,
     cols.length,
     activeLayer,
     fuelDisplayMode,
@@ -758,6 +826,8 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
     if (coords.length === 0) return;
     const next = rawMatrix.map((row) => [...row]);
 
+    const srcRows = Math.max(1, rawMatrix.length);
+    const srcCols = Math.max(1, rawMatrix[0]?.length ?? 1);
     coords.forEach(({ r, c }) => {
       const cur = next[r]?.[c];
       if (cur === undefined || !Number.isFinite(cur)) return;
@@ -765,6 +835,9 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
         const currentAfr = trimToAfr(cur);
         const nextAfr = Math.max(10.5, Math.min(16.8, currentAfr + delta));
         next[r][c] = afrToTrim(nextAfr);
+      } else if (activeLayer === 'FUEL' && fuelDisplayMode === 'INJ_MS') {
+        const curMs = trimToInjMs(cur, r, c, srcRows, srcCols);
+        next[r][c] = injMsToTrim(curMs + delta, r, c, srcRows, srcCols);
       } else {
         const clamped =
           activeLayer === 'IGNITION' || activeLayer === 'SHIFT_IGN'
@@ -776,16 +849,61 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
     commitMatrix(next);
   };
 
+  const applyDeltaToCell = (viewR: number, viewC: number, delta: number) => {
+    if (!Number.isFinite(delta) || viewR < 0 || viewC < 0) return;
+    const srcRows = Math.max(1, rawMatrix.length);
+    const srcCols = Math.max(1, rawMatrix[0]?.length ?? 1);
+    const r =
+      isHighRes && !isShiftTable
+        ? srcRows <= 1
+          ? 0
+          : Math.min(srcRows - 1, Math.floor((viewR / 7) * (srcRows - 1)))
+        : Math.min(srcRows - 1, viewR);
+    const c =
+      isHighRes && !isShiftTable
+        ? srcCols <= 1
+          ? 0
+          : Math.min(srcCols - 1, Math.floor((viewC / 11) * (srcCols - 1)))
+        : Math.min(srcCols - 1, viewC);
+    const cur = rawMatrix[r]?.[c];
+    if (cur === undefined || !Number.isFinite(cur)) return;
+
+    const next = rawMatrix.map((row) => [...row]);
+    if (activeLayer === 'FUEL' && fuelDisplayMode === 'TARGET') {
+      const currentAfr = trimToAfr(cur);
+      const nextAfr = Math.max(10.5, Math.min(16.8, currentAfr + delta));
+      next[r][c] = afrToTrim(nextAfr);
+    } else if (activeLayer === 'FUEL' && fuelDisplayMode === 'INJ_MS') {
+      const curMs = trimToInjMs(cur, r, c, srcRows, srcCols);
+      next[r][c] = injMsToTrim(curMs + delta, r, c, srcRows, srcCols);
+    } else {
+      const clamped =
+        activeLayer === 'IGNITION' || activeLayer === 'SHIFT_IGN'
+          ? Math.max(-15, Math.min(20, cur + delta))
+          : Math.max(-30, Math.min(45, cur + delta));
+      next[r][c] = Number(clamped.toFixed(1));
+    }
+
+    setAnchorCell({ r: viewR, c: viewC });
+    setSelectedCells(new Set([`${viewR}-${viewC}`]));
+    const rowText = isShiftTable ? String(rows[viewR] ?? '') : `${rows[viewR] ?? 0}%`;
+    const colText = `${cols[viewC]?.toLocaleString() ?? 0} RPM`;
+    commitMatrix(next, `จูนสดช่อง ${rowText} × ${colText} (${delta > 0 ? `+${delta}` : delta})`);
+  };
+
   const applyBatchSet = (absoluteTrimOrDeg: number, forceRawOffset = false) => {
     if (!Number.isFinite(absoluteTrimOrDeg)) return;
     const coords = getMappedBaseCoords();
     if (coords.length === 0) return;
+    const srcRows = Math.max(1, rawMatrix.length);
     const srcCols = Math.max(1, rawMatrix[0]?.length ?? 1);
     const next = rawMatrix.map((row) => [...row]);
     coords.forEach(({ r, c }) => {
       if (next[r]?.[c] === undefined) return;
       if (activeLayer === 'IGNITION' && ignDisplayMode === 'BTDC' && !forceRawOffset) {
         next[r][c] = btdcToOffset(absoluteTrimOrDeg, c, srcCols);
+      } else if (activeLayer === 'FUEL' && fuelDisplayMode === 'INJ_MS' && !forceRawOffset) {
+        next[r][c] = injMsToTrim(absoluteTrimOrDeg, r, c, srcRows, srcCols);
       } else {
         const clamped =
           activeLayer === 'IGNITION' || activeLayer === 'SHIFT_IGN'
@@ -918,23 +1036,49 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
   };
 
   // Live sensor cursor
-  const isEngineRunning = liveTelemetry.rpm > 0;
-  const activeLiveCol = isEngineRunning ? findNearestIdx(cols, liveTelemetry.rpm) : -1;
+  const isEngineRunning =
+    liveTelemetry.timestamp > 0 &&
+    (liveTelemetry.rpm > 0 || liveTelemetry.tpsPct > 0 || liveTelemetry.afr > 0);
+  const displayLiveAfr =
+    resolveCalibratedAfr(liveTelemetry, 'NARROWBAND_STOCK') || liveTelemetry.afr;
+  const liveAfrVisual = resolveAfrGaugeVisual(displayLiveAfr, isEngineRunning, fuelUnit);
+  const activeLiveCol =
+    liveTelemetry.rpm > 0 ? findNearestIdx(cols, liveTelemetry.rpm) : -1;
   const activeLiveRow =
-    isEngineRunning && !isShiftTable
+    liveTelemetry.rpm > 0 && !isShiftTable
       ? findNearestIdx(rows as number[], liveTelemetry.tpsPct)
       : -1;
   const maxCursorRpm = Math.max(revLimit || 0, cols[cols.length - 1] ?? 10000);
-  const rpmCursorPct = isEngineRunning
+  const rpmCursorPct = liveTelemetry.rpm > 0
     ? Math.max(0, Math.min(100, (liveTelemetry.rpm / Math.max(1000, maxCursorRpm)) * 100))
     : 0;
   const tpsCursorPct = isEngineRunning
     ? Math.max(0, Math.min(100, liveTelemetry.tpsPct))
     : 0;
   const liveCellRawVal =
-    isEngineRunning && activeLiveRow >= 0 && activeLiveCol >= 0
+    liveTelemetry.rpm > 0 && activeLiveRow >= 0 && activeLiveCol >= 0
       ? currentMatrix[activeLiveRow]?.[activeLiveCol] ?? 0
       : 0;
+
+  // Auto-follow live running RPM x TPS cell when Live Follow mode is active
+  useEffect(() => {
+    if (!liveFollowMode || isDraggingSelect || isDirectInputFocusedRef.current) return;
+    if (liveTelemetry.rpm <= 0 || activeLiveRow < 0 || activeLiveCol < 0) return;
+    if (anchorCell?.r === activeLiveRow && anchorCell?.c === activeLiveCol && selectedCells.size === 1) {
+      return;
+    }
+    setAnchorCell({ r: activeLiveRow, c: activeLiveCol });
+    setSelectedCells(new Set([`${activeLiveRow}-${activeLiveCol}`]));
+  }, [
+    liveFollowMode,
+    isDraggingSelect,
+    liveTelemetry.rpm,
+    activeLiveRow,
+    activeLiveCol,
+    anchorCell?.r,
+    anchorCell?.c,
+    selectedCells.size,
+  ]);
 
   // Focused cell readout for Bar 2 & bottom status strip
   const focusedCoord = anchorCell
@@ -959,6 +1103,8 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
       ? fuelUnit === 'LAMBDA'
         ? `${Number((trimToAfr(focusedRawVal) / 14.7).toFixed(2))} λ`
         : `AFR ${trimToAfr(focusedRawVal)}`
+      : activeLayer === 'FUEL' && fuelDisplayMode === 'INJ_MS' && focusedCoord
+      ? `${trimToInjMs(focusedRawVal, focusedCoord.r, focusedCoord.c, rows.length, cols.length).toFixed(2)} ms (${focusedRawVal > 0 ? `+${focusedRawVal}` : focusedRawVal}%)`
       : activeLayer === 'IGNITION'
       ? ignDisplayMode === 'BTDC' && focusedCoord
         ? `${offsetToBtdc(focusedRawVal, focusedCoord.c, cols.length).toFixed(1)}° BTDC`
@@ -1020,6 +1166,8 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
   const stepOptions =
     activeLayer === 'FUEL' && fuelDisplayMode === 'TARGET'
       ? [0.05, 0.1, 0.2, 0.5]
+      : activeLayer === 'FUEL' && fuelDisplayMode === 'INJ_MS'
+      ? [0.05, 0.1, 0.25, 0.5]
       : activeLayer === 'IGNITION' || activeLayer === 'SHIFT_IGN'
       ? [0.5, 1, 2, 5]
       : [0.5, 1, 2, 5];
@@ -1235,6 +1383,21 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setActiveLayer('FUEL');
+                  setFuelDisplayMode('INJ_MS');
+                  setSelectedCells(new Set());
+                }}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  activeLayer === 'FUEL' && fuelDisplayMode === 'INJ_MS'
+                    ? 'bg-cyan-500 text-[#030a0e]'
+                    : 'text-neutral-300 hover:text-white'
+                }`}
+              >
+                เวลาฉีด (ms)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   setActiveLayer('IGNITION');
                   setSelectedCells(new Set());
                 }}
@@ -1303,21 +1466,45 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
               </div>
             )}
 
-            {/* Live AFR Readout Chip */}
+            {/* Live AFR / Lambda Readout Chip */}
             <div className="hidden sm:inline-flex items-center gap-2 rounded-xl border border-purple-500/25 bg-[#06030C]/90 px-3 py-1.5 font-mono-num text-xs">
-              <span className="text-neutral-400">AF</span>
-              <strong className="text-purple-300">
-                {isEngineRunning ? liveTelemetry.afr.toFixed(1) : '--.--'}
+              {liveAfrVisual.isOptimal && (
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full bg-emerald-300 bwj-afr-dot-pulse"
+                />
+              )}
+              <span className="text-neutral-400">{fuelUnit === 'LAMBDA' ? 'λ' : 'AF'}</span>
+              <strong
+                className={`bwj-afr-transition ${
+                  isEngineRunning ? liveAfrVisual.textColorClass : 'text-neutral-500'
+                }`}
+              >
+                {isEngineRunning ? formatFuelValue(displayLiveAfr, fuelUnit) : '--.--'}
               </strong>
               <span className="text-neutral-600" aria-hidden="true">·</span>
               <span className="text-neutral-400">
-                {isEngineRunning ? `${liveTelemetry.rpm.toLocaleString()} RPM` : 'รอเชื่อม'}
+                {liveTelemetry.rpm > 0 ? `${liveTelemetry.rpm.toLocaleString()} RPM` : 'รอเชื่อม'}
               </span>
             </div>
           </div>
 
           {/* Right Bar 1 Tools */}
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <button
+              type="button"
+              onClick={toggleLiveFollowMode}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-bold transition-colors whitespace-nowrap shrink-0 ${
+                liveFollowMode
+                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
+                  : 'border-purple-500/35 bg-[#06030C]/90 text-cyan-200 hover:border-cyan-400/60 hover:bg-cyan-500/10'
+              }`}
+              title="ล็อกเคอร์เซอร์ตามช่อง RPM × TPS ที่เครื่องกำลังทำงานขณะสตาร์ทเพื่อกด +/- จูนได้ทันที"
+            >
+              <Crosshair className={`h-3.5 w-3.5 ${liveFollowMode ? 'text-cyan-300' : ''}`} />
+              <span>{liveFollowMode ? 'ตามรอบสด: ON' : 'จูนตอนสตาร์ท (ตามรอบ)'}</span>
+            </button>
+
             <button
               type="button"
               onClick={handleUndo}
@@ -1504,11 +1691,19 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
                 step="any"
                 disabled={selectedCells.size === 0}
                 value={directSetInput}
+                onFocus={() => {
+                  isDirectInputFocusedRef.current = true;
+                }}
+                onBlur={() => {
+                  isDirectInputFocusedRef.current = false;
+                }}
                 onChange={(e) => setDirectSetInput(e.target.value)}
                 placeholder={
                   selectedCells.size > 0
                     ? activeLayer === 'IGNITION' && ignDisplayMode === 'BTDC' && focusedCoord
                       ? String(offsetToBtdc(focusedRawVal, focusedCoord.c, cols.length))
+                      : activeLayer === 'FUEL' && fuelDisplayMode === 'INJ_MS' && focusedCoord
+                      ? trimToInjMs(focusedRawVal, focusedCoord.r, focusedCoord.c, rows.length, cols.length).toFixed(2)
                       : String(focusedRawVal)
                     : '--'
                 }
@@ -1678,10 +1873,20 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
         {/* BOTTOM STATUS STRIP (Custom Rich-Ideal-Lean Gradient Scale + Live Coordinate Readout) */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px] font-mono-num bg-[#07040E]/90">
           <div className="flex flex-wrap items-center gap-2 text-neutral-300">
-            <span>
-              AFR สด:{' '}
-              <strong className="text-purple-300">
-                {isEngineRunning ? liveTelemetry.afr.toFixed(1) : '--.--'}
+            <span className="inline-flex items-center gap-1.5">
+              {liveAfrVisual.isOptimal && (
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full bg-emerald-300 bwj-afr-dot-pulse"
+                />
+              )}
+              <span>{fuelUnit === 'LAMBDA' ? 'λ สด:' : 'AFR สด:'} </span>
+              <strong
+                className={`bwj-afr-transition ${
+                  isEngineRunning ? liveAfrVisual.textColorClass : 'text-neutral-500'
+                }`}
+              >
+                {isEngineRunning ? formatFuelValue(displayLiveAfr, fuelUnit) : '--.--'}
               </strong>
             </span>
             <span className="text-white/80 font-sans font-semibold">
@@ -1732,29 +1937,88 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
             </span>
           </div>
 
-          {isEngineRunning && activeLiveRow >= 0 && activeLiveCol >= 0 && (
+          {liveTelemetry.rpm > 0 && activeLiveRow >= 0 && activeLiveCol >= 0 ? (
             <div className="flex flex-wrap items-center gap-2 font-mono-num text-xs text-neutral-300">
               <span>
                 ช่องวิ่ง{' '}
                 <strong className="text-cyan-300">
-                  {rows[activeLiveRow]}% × {cols[activeLiveCol]?.toLocaleString()} RPM
+                  {isShiftTable ? rows[activeLiveRow] : `${rows[activeLiveRow]}%`} ×{' '}
+                  {cols[activeLiveCol]?.toLocaleString()} RPM
                 </strong>
                 <span className="text-neutral-600 mx-1.5">·</span>
                 ค่า{' '}
                 <strong className="text-purple-300">
-                  {liveCellRawVal > 0 ? `+${liveCellRawVal}` : liveCellRawVal}
-                  {activeLayer === 'FUEL' ? '%' : '°'}
+                  {activeLayer === 'FUEL' && fuelDisplayMode === 'INJ_MS'
+                    ? `${trimToInjMs(liveCellRawVal, activeLiveRow, activeLiveCol, rows.length, cols.length).toFixed(2)} ms`
+                    : `${liveCellRawVal > 0 ? `+${liveCellRawVal}` : liveCellRawVal}${activeLayer === 'FUEL' ? '%' : '°'}`}
                 </strong>
+              </span>
+
+              {/* Instant Live-Run +/- Adjust Buttons for the running cell */}
+              <div className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/35 bg-[#040914] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => applyDeltaToCell(activeLiveRow, activeLiveCol, -stepSize)}
+                  title={`ลดค่าช่องที่เครื่องกำลังวิ่ง (-${stepSize})`}
+                  aria-label="ลดค่าช่องที่เครื่องวิ่งอยู่"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded bg-purple-950/70 hover:bg-purple-800/70 text-purple-200 transition-colors"
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+                <span className="px-1.5 text-[11px] font-bold text-cyan-200">
+                  ±{stepSize}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => applyDeltaToCell(activeLiveRow, activeLiveCol, stepSize)}
+                  title={`เพิ่มค่าช่องที่เครื่องกำลังวิ่ง (+${stepSize})`}
+                  aria-label="เพิ่มค่าช่องที่เครื่องวิ่งอยู่"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded bg-cyan-500/25 hover:bg-cyan-500/40 text-cyan-100 transition-colors"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={toggleLiveFollowMode}
+                className={`rounded-lg border px-2 py-1 text-[11px] font-sans font-bold transition-colors ${
+                  liveFollowMode
+                    ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
+                    : 'border-white/15 bg-white/5 text-neutral-300 hover:text-white'
+                }`}
+              >
+                {liveFollowMode ? 'ตามรอบ: ON' : 'ตามรอบ: OFF'}
+              </button>
+
+              {!liveFollowMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnchorCell({ r: activeLiveRow, c: activeLiveCol });
+                    setSelectedCells(new Set([`${activeLiveRow}-${activeLiveCol}`]));
+                  }}
+                  className="text-cyan-300 hover:text-white font-sans font-bold underline underline-offset-2"
+                >
+                  เลือกช่องนี้
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-400">
+              <span>
+                ปรับค่าตารางรอไว้ขณะสตาร์ทเครื่องได้ทันที · เมื่อดับเครื่อง (0 RPM) กดอัดไฟล์ลงกล่อง ECU
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  setAnchorCell({ r: activeLiveRow, c: activeLiveCol });
-                  setSelectedCells(new Set([`${activeLiveRow}-${activeLiveCol}`]));
-                }}
-                className="text-cyan-300 hover:text-white font-bold underline underline-offset-2"
+                onClick={toggleLiveFollowMode}
+                className={`rounded-lg border px-2 py-1 font-bold transition-colors ${
+                  liveFollowMode
+                    ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
+                    : 'border-white/15 bg-white/5 text-neutral-300 hover:text-white'
+                }`}
               >
-                เลือกช่องนี้
+                {liveFollowMode ? 'ตามรอบสด: ON' : 'ตามรอบสด: OFF'}
               </button>
             </div>
           )}
@@ -1788,9 +2052,16 @@ const TuningHeatmapGridInner: React.FC<TuningHeatmapGridProps> = ({
               <span>คันเร่ง (TPS%)</span>
               <strong className="text-cyan-300">
                 {isEngineRunning ? `${liveTelemetry.tpsPct}%` : '0%'}
-                {isEngineRunning && liveTelemetry.afr > 5
-                  ? ` · AFR ${liveTelemetry.afr.toFixed(1)}`
-                  : ''}
+                {isEngineRunning && displayLiveAfr > 5 ? (
+                  <>
+                    {' · '}
+                    <span className={`bwj-afr-transition ${liveAfrVisual.textColorClass}`}>
+                      {formatFuelValue(displayLiveAfr, fuelUnit)}
+                    </span>
+                  </>
+                ) : (
+                  ''
+                )}
               </strong>
             </div>
             <div className="relative h-3 rounded-full border border-white/10 bg-[#060916] overflow-hidden">

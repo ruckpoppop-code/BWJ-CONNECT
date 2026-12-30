@@ -612,6 +612,11 @@ export async function shindengenFinalizeWrite(
     return false;
   }
 
+  if (!(await sleepAbortable(ctx, 100))) return false;
+  await ctx.send(b([0x72, 0x04, 0x37, 0x53]), 4, preDelay, 800, { tracePreWrite: true });
+  if (!(await sleepAbortable(ctx, 200))) return false;
+  await ctx.send(b([0x72, 0x05, 0x11, 0x01, 0x77]), 5, preDelay, 800, { tracePreWrite: true });
+
   if (!gotVerifyReply) {
     ctx.emitStatus(
       'เขียนข้อมูลครบ 100% แล้ว ✓ (กล่องรีเซ็ตตัวเองหลังปิดงาน — ปิด-เปิดกุญแจใหม่)'

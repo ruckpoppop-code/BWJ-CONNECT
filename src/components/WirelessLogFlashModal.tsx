@@ -32,6 +32,8 @@ import {
   saveCustomWirelessLog,
 } from '../lib/savedLogCommandRunner';
 import type { LatestReadEcuSnapshot } from './EcuStatusReadCard';
+import { DefiDualGauges } from './DefiDualGauges';
+import { LaserFlashProgressBar, LaserScanCardFrame } from './LaserFlashProgress';
 
 export interface WirelessLogFlashModalProps {
   isOpen: boolean;
@@ -39,6 +41,8 @@ export interface WirelessLogFlashModalProps {
   kline: UseKlineAutoConnectReturn;
   activeEcuCode: string;
   latestReadEcu: LatestReadEcuSnapshot | null;
+  batteryV?: number | null;
+  isOwner?: boolean;
   activeTuningBin?: {
     binBytes: Uint8Array;
     binFileName: string;
@@ -71,12 +75,99 @@ export const WirelessLogFlashModal: React.FC<WirelessLogFlashModalProps> = ({
   kline,
   activeEcuCode,
   latestReadEcu,
+  batteryV,
+  isOwner = false,
   activeTuningBin = null,
   onBinFileLoaded,
 }) => {
+  const [heldBatteryV, setHeldBatteryV] = useState<number | null>(null);
+  useEffect(() => {
+    if (typeof batteryV === 'number' && Number.isFinite(batteryV) && batteryV > 0.5) {
+      setHeldBatteryV(batteryV);
+    } else if (!kline.isFlashing) {
+      setHeldBatteryV(null);
+    }
+  }, [batteryV, kline.isFlashing]);
+  const activeBatteryV =
+    typeof batteryV === 'number' && Number.isFinite(batteryV) && batteryV > 0.5
+      ? batteryV
+      : heldBatteryV;
+
   const [savedLogs, setSavedLogs] = useState<SavedWirelessLogRecord[]>(
     loadSavedWirelessLogs
   );
+  const [demoFlash, setDemoFlash] = useState<{
+    active: boolean;
+    percentage: number;
+    writtenBlocks: number;
+    totalBlocks: number;
+    phase: 'pre-write' | 'writing';
+    batteryV: number;
+  }>({
+    active: false,
+    percentage: 0,
+    writtenBlocks: 0,
+    totalBlocks: 512,
+    phase: 'pre-write',
+    batteryV: 12.6,
+  });
+
+  useEffect(() => {
+    if (!isOpen && demoFlash.active) {
+      setDemoFlash((prev) => ({ ...prev, active: false }));
+    }
+  }, [isOpen, demoFlash.active]);
+
+  useEffect(() => {
+    if (!demoFlash.active) return;
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 2200) {
+        const volt = Number((12.6 + Math.sin(elapsed / 320) * 0.12).toFixed(2));
+        setDemoFlash({
+          active: true,
+          percentage: 0,
+          writtenBlocks: 0,
+          totalBlocks: 512,
+          phase: 'pre-write',
+          batteryV: volt,
+        });
+        return;
+      }
+      const writeElapsed = elapsed - 2200;
+      const writeDuration = 8000;
+      if (writeElapsed < writeDuration) {
+        const ratio = writeElapsed / writeDuration;
+        const pct = Math.min(100, Math.round(ratio * 100));
+        const blocks = Math.min(512, Math.round(ratio * 512));
+        const volt = Number((12.52 + Math.sin(elapsed / 420) * 0.14).toFixed(2));
+        setDemoFlash({
+          active: true,
+          percentage: pct,
+          writtenBlocks: blocks,
+          totalBlocks: 512,
+          phase: 'writing',
+          batteryV: volt,
+        });
+        return;
+      }
+      if (writeElapsed < writeDuration + 1200) {
+        setDemoFlash({
+          active: true,
+          percentage: 100,
+          writtenBlocks: 512,
+          totalBlocks: 512,
+          phase: 'writing',
+          batteryV: 12.7,
+        });
+        return;
+      }
+      window.clearInterval(timer);
+      setDemoFlash((prev) => ({ ...prev, active: false }));
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [demoFlash.active]);
   const [selectedLogId, setSelectedLogId] = useState<string>(() => {
     const all = loadSavedWirelessLogs();
     return all[0]?.id ?? 'builtin_shin_ok';
@@ -875,29 +966,58 @@ export const WirelessLogFlashModal: React.FC<WirelessLogFlashModalProps> = ({
           </section>
 
           {/* SECTION 5: Live Wireless Flash Progress & Logs */}
-          {(kline.isFlashing || kline.progress || recentLogsTail.length > 0 || kline.recentPackets.length > 0) && (
+          {(kline.isFlashing || demoFlash.active || kline.progress || recentLogsTail.length > 0 || kline.recentPackets.length > 0) && (
             <section className="border-t border-white/10 pt-4 space-y-3">
-              {kline.isFlashing && kline.progress && (
-                <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/25 p-3.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-bold text-emerald-200">
-                      กำลังอัดไฟล์ไร้สาย ({kline.connectionType}) · {kline.progress.phase ?? 'writing'}
-                    </span>
-                    <span className="font-mono-num tabular-nums font-bold text-white">
-                      {kline.progress.writtenBlocks ?? 0}/{kline.progress.totalBlocks ?? 0} บล็อก ·{' '}
-                      {Math.round(kline.progress.percentage ?? 0)}%
-                    </span>
-                  </div>
-                  <div className="h-2.5 w-full rounded-full bg-black/60 overflow-hidden border border-emerald-500/20">
-                    <div
-                      className="h-full bg-emerald-400 transition-all duration-200"
-                      style={{
-                        width: `${Math.min(100, Math.max(0, kline.progress.percentage ?? 0))}%`,
-                      }}
+              {((kline.isFlashing && kline.progress) || demoFlash.active) && (() => {
+                const isDemoRun = !kline.isFlashing && demoFlash.active;
+                const activePhase = isDemoRun
+                  ? demoFlash.phase
+                  : kline.progress?.phase ?? 'writing';
+                const activePct = isDemoRun
+                  ? demoFlash.percentage
+                  : kline.progress?.percentage ?? 0;
+                const activeWritten = isDemoRun
+                  ? demoFlash.writtenBlocks
+                  : kline.progress?.writtenBlocks ?? 0;
+                const activeTotal = isDemoRun
+                  ? demoFlash.totalBlocks
+                  : kline.progress?.totalBlocks ?? 0;
+                const shownBattery = isDemoRun ? demoFlash.batteryV : activeBatteryV;
+
+                return (
+                  <LaserScanCardFrame
+                    active={true}
+                    fast={activePhase === 'pre-write'}
+                    roundedClassName="rounded-xl"
+                    innerRoundedClassName="rounded-[10px]"
+                    innerClassName="bg-[#06040f] p-3.5 sm:p-4 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-cyan-200">
+                        {isDemoRun
+                          ? `ทดลองอัดไฟล์ไร้สาย (จำลอง) · ${activePhase}`
+                          : `กำลังอัดไฟล์ไร้สาย (${kline.connectionType}) · ${activePhase}`}
+                      </span>
+                      <span className="font-mono-num tabular-nums font-bold text-white">
+                        {activeWritten}/{activeTotal} บล็อก ·{' '}
+                        <span className="text-cyan-300">{Math.round(activePct)}%</span>
+                      </span>
+                    </div>
+                    <DefiDualGauges
+                      batteryV={shownBattery}
+                      percentage={activePct}
+                      isPreWrite={activePhase === 'pre-write'}
+                      size="sm"
                     />
-                  </div>
-                </div>
-              )}
+                    <LaserFlashProgressBar
+                      percentage={activePct}
+                      isPreWrite={activePhase === 'pre-write'}
+                      size="sm"
+                      className="py-1"
+                    />
+                  </LaserScanCardFrame>
+                );
+              })()}
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                 <div className="rounded-xl border border-white/10 bg-[#030705] p-3 space-y-1.5">
@@ -976,6 +1096,26 @@ export const WirelessLogFlashModal: React.FC<WirelessLogFlashModalProps> = ({
             >
               ปิดหน้าต่าง
             </button>
+
+            {!kline.isFlashing && isOwner && (
+              <button
+                type="button"
+                onClick={() =>
+                  setDemoFlash((prev) => ({
+                    ...prev,
+                    active: !prev.active,
+                    percentage: 0,
+                    writtenBlocks: 0,
+                    phase: 'pre-write',
+                    batteryV: 12.6,
+                  }))
+                }
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-violet-400/50 bg-violet-500/15 hover:bg-violet-500/25 px-3.5 py-2 text-xs font-bold text-violet-100 transition-colors min-h-[42px] whitespace-nowrap"
+              >
+                <Play className="h-3.5 w-3.5 shrink-0" />
+                <span>{demoFlash.active ? 'หยุดทดลองอัด' : 'ทดลองอัดดูเข็ม'}</span>
+              </button>
+            )}
 
             {kline.isFlashing ? (
               <button

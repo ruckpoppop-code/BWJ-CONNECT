@@ -85,7 +85,7 @@ type AdminTab =
   | 'VAULT'
   | 'POLICY'
   | 'AUDIT';
-type StatusFilter = 'ALL' | 'WAITING' | 'ACTIVE' | 'EXPIRING' | 'EXPIRED' | 'SUSPENDED';
+type StatusFilter = 'ALL' | 'LONG_TERM' | 'WAITING' | 'ACTIVE' | 'EXPIRING' | 'EXPIRED' | 'SUSPENDED';
 
 interface UsedKeySlotDraft {
   customerName: string;
@@ -314,7 +314,9 @@ export const AdminCodeConsolePage: React.FC = () => {
         (c) =>
           c.activatedAtMs !== null ||
           c.lastUsedAtMs !== null ||
-          Boolean(c.boundDeviceId)
+          Boolean(c.boundDeviceId) ||
+          Boolean(c.monitoredLongTerm) ||
+          c.planDays > 15
       )
       .sort(
         (a, b) =>
@@ -322,6 +324,23 @@ export const AdminCodeConsolePage: React.FC = () => {
           (a.lastUsedAtMs ?? a.activatedAtMs ?? a.createdAtMs)
       );
   }, [codes]);
+
+  const monitoredLongTermCodes = useMemo(() => {
+    return codes
+      .filter((c) => {
+        const rem = (c.expiresAtMs ?? 0) - nowMs;
+        return Boolean(
+          c.monitoredLongTerm ||
+            c.planDays > 15 ||
+            (c.expiresAtMs !== null && rem > 15 * 24 * 60 * 60 * 1000)
+        );
+      })
+      .sort(
+        (a, b) =>
+          (b.lastMonitoredAtMs ?? b.monitoredSinceMs ?? b.createdAtMs) -
+          (a.lastMonitoredAtMs ?? a.monitoredSinceMs ?? a.createdAtMs)
+      );
+  }, [codes, nowMs]);
 
   const stats = useMemo(() => {
     let waiting = 0;
@@ -360,6 +379,12 @@ export const AdminCodeConsolePage: React.FC = () => {
       const rem = (c.expiresAtMs ?? 0) - nowMs;
 
       switch (statusFilter) {
+        case 'LONG_TERM':
+          return Boolean(
+            c.monitoredLongTerm ||
+              c.planDays > 15 ||
+              (c.expiresAtMs !== null && rem > 15 * 24 * 60 * 60 * 1000)
+          );
         case 'WAITING':
           return c.status === 'ACTIVE' && isWaiting;
         case 'ACTIVE':
@@ -534,7 +559,11 @@ export const AdminCodeConsolePage: React.FC = () => {
         setNewCustomerName('');
         setNewCodeNote('');
         await loadOverview(false);
-        notify(`สร้างคีย์ ${created.code} (${created.planDays} วัน) พร้อมส่งให้ลูกค้าแล้ว`);
+        notify(
+          created.planDays > 15
+            ? `สร้างคีย์ ${created.code} (${created.planDays} วัน) และบันทึกลงตัวตรวจสอบข้อมูลเรียบร้อยแล้ว`
+            : `สร้างคีย์ ${created.code} (${created.planDays} วัน) พร้อมส่งให้ลูกค้าแล้ว`
+        );
       } else {
         const batch = await adminCreateAccessCodesBatch({
           customerName: newCustomerName.trim(),
@@ -547,7 +576,11 @@ export const AdminCodeConsolePage: React.FC = () => {
         setNewCustomerName('');
         setNewCodeNote('');
         await loadOverview(false);
-        notify(`สร้างคีย์ชุดใหม่ ${batch.length} คีย์ (${newCodeDays} วัน) เรียบร้อยแล้ว`);
+        notify(
+          newCodeDays > 15
+            ? `สร้างคีย์ชุดใหม่ ${batch.length} คีย์ (${newCodeDays} วัน) และบันทึกลงตัวตรวจสอบข้อมูลเรียบร้อยแล้ว`
+            : `สร้างคีย์ชุดใหม่ ${batch.length} คีย์ (${newCodeDays} วัน) เรียบร้อยแล้ว`
+        );
       }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'สร้างรหัสไม่สำเร็จ');
@@ -700,7 +733,10 @@ export const AdminCodeConsolePage: React.FC = () => {
               }`}
             >
               <History className="h-3.5 w-3.5" />
-              <span>ประวัติคำสั่ง</span>
+              <span>
+                ตัวตรวจสอบข้อมูล / ประวัติ
+                {monitoredLongTermCodes.length > 0 ? ` (${monitoredLongTermCodes.length})` : ''}
+              </span>
             </button>
           </div>
 
@@ -1387,6 +1423,11 @@ export const AdminCodeConsolePage: React.FC = () => {
                           ต่ออัตโนมัติ: {effectiveAutoExtend ? 'เปิด' : 'ปิด'}
                           {(c.autoExtendCount ?? 0) > 0 ? ` (${c.autoExtendCount} ครั้ง)` : ''}
                         </span>
+                        {(c.monitoredLongTerm || c.planDays > 15) && (
+                          <span className="text-cyan-300 font-semibold">
+                            บันทึกตรวจสอบ (&gt;15 วัน) · ตรวจแล้ว {c.monitorCheckCount ?? 1} ครั้ง
+                          </span>
+                        )}
                         {c.boundDeviceId && (
                           <button
                             type="button"
@@ -1756,6 +1797,9 @@ export const AdminCodeConsolePage: React.FC = () => {
                   <span>หมดอายุ {healthReport.expiredCount}</span>
                   <span>ถูกระงับ {healthReport.suspendedCount}</span>
                   <span>ผูกเครื่อง {healthReport.boundDeviceCount}</span>
+                  <span className="text-cyan-300 font-semibold">
+                    ติดตาม &gt;15 วัน {healthReport.monitoredLongTermCount ?? 0} คีย์
+                  </span>
                   <span>เปิดเพิ่มวันอัตโนมัติ {healthReport.autoExtendEnabledCount} คีย์</span>
                   <span className={healthReport.repairedCount > 0 ? 'text-amber-300 font-bold' : ''}>
                     ซ่อมข้อมูล {healthReport.repairedCount} รายการ
@@ -1803,6 +1847,7 @@ export const AdminCodeConsolePage: React.FC = () => {
               {(
                 [
                   { id: 'ALL', label: 'ทั้งหมด' },
+                  { id: 'LONG_TERM', label: 'ติดตาม >15 วัน' },
                   { id: 'WAITING', label: 'รอเปิดใช้' },
                   { id: 'ACTIVE', label: 'ใช้งานได้' },
                   { id: 'EXPIRING', label: 'ใกล้หมด' },
@@ -1909,6 +1954,12 @@ export const AdminCodeConsolePage: React.FC = () => {
                             </span>
                           )}
 
+                          {(c.monitoredLongTerm || c.planDays > 15) && (
+                            <span className="rounded border border-cyan-400/45 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-200">
+                              ติดตามตรวจสอบ (&gt;15 วัน)
+                            </span>
+                          )}
+
                           {isSusp ? (
                             <span className="rounded border border-red-500/40 bg-red-500/15 px-2 py-0.5 text-[10px] font-bold text-red-300">
                               ถูกระงับ
@@ -1936,6 +1987,14 @@ export const AdminCodeConsolePage: React.FC = () => {
                           {!isWaiting && (
                             <span className="text-emerald-300">
                               หมดอายุ: {formatDateTh(c.expiresAtMs)} ({c.planDays} วัน)
+                            </span>
+                          )}
+                          {(c.monitoredLongTerm || c.planDays > 15) && (
+                            <span className="text-cyan-300">
+                              ตรวจติดตามแล้ว {c.monitorCheckCount ?? 1} ครั้ง
+                              {c.lastMonitoredAtMs
+                                ? ` · ล่าสุด ${formatDateTh(c.lastMonitoredAtMs)}`
+                                : ''}
                             </span>
                           )}
                           {(effectiveAutoExtend || (c.autoExtendCount ?? 0) > 0) && (
@@ -2703,44 +2762,155 @@ export const AdminCodeConsolePage: React.FC = () => {
       )}
 
       {activeTab === 'AUDIT' && (
-        <section className="rounded-2xl border border-emerald-500/25 carbon-panel p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between border-b border-emerald-500/15 pb-3">
-            <h2 className="font-display text-base font-bold text-white">
-              ประวัติการออกรหัสและจัดการสิทธิ์ (ล่าสุด 60 รายการ)
-            </h2>
-            <span className="text-[11px] text-neutral-400 font-mono-num">Audit Log</span>
-          </div>
+        <div className="space-y-4">
+          <section className="rounded-2xl border border-cyan-400/35 carbon-panel p-4 sm:p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-cyan-500/20 pb-3">
+              <div className="space-y-0.5">
+                <h2 className="font-display text-base font-bold text-cyan-200 flex items-center gap-2">
+                  <ClipboardCheck className="h-4 w-4 text-cyan-300 shrink-0" />
+                  <span>ตัวตรวจสอบข้อมูลคีย์ระยะยาว (&gt;15 วัน) · {monitoredLongTermCodes.length} รายการ</span>
+                </h2>
+                <p className="text-[11px] text-neutral-300">
+                  คีย์ที่ออกใหม่ ต่ออายุ หรือเปิดใช้งานเกิน 15 วันจะถูกบันทึกลงรายการนี้โดยอัตโนมัติเพื่อตรวจสอบสถานะตลอดเวลา
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={checkingAllKeys}
+                onClick={() => void handleCheckAllKeys()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400/50 hover:bg-cyan-500/30 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-cyan-100 transition-colors whitespace-nowrap shrink-0"
+              >
+                <ClipboardCheck className="h-3.5 w-3.5" />
+                <span>{checkingAllKeys ? 'กำลังตรวจเช็ค...' : 'ตรวจเช็คและอัปเดตเดี๋ยวนี้'}</span>
+              </button>
+            </div>
 
-          {auditLogs.length === 0 ? (
-            <div className="py-8 text-center text-xs text-neutral-400">
-              ยังไม่มีประวัติคำสั่ง
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {auditLogs.map((log) => (
-                <div
-                  key={log.id}
-                  className="rounded-lg border border-emerald-500/20 bg-[#040906]/85 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                >
-                  <div className="space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded bg-emerald-500/15 border border-emerald-500/35 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-emerald-300">
-                        {log.action}
-                      </span>
-                      <span className="font-mono-num font-semibold text-white">
-                        {log.targetCode}
-                      </span>
+            {monitoredLongTermCodes.length === 0 ? (
+              <div className="py-6 text-center text-xs text-neutral-400">
+                ยังไม่มีคีย์ระยะเวลาเกิน 15 วันที่บันทึกในตัวตรวจสอบข้อมูล
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {monitoredLongTermCodes.map((c) => {
+                  const isSusp = c.status === 'SUSPENDED';
+                  const isWaiting = c.activatedAtMs === null || c.expiresAtMs === null;
+                  const remMs = isWaiting
+                    ? c.planDays * 24 * 60 * 60 * 1000
+                    : Math.max(0, (c.expiresAtMs ?? 0) - nowMs);
+                  const isExpired = !isWaiting && remMs <= 0;
+
+                  return (
+                    <div
+                      key={`inspector-${c.code}`}
+                      className="rounded-xl border border-cyan-500/25 bg-[#040a0e]/85 px-3.5 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono-num text-sm font-bold tracking-wider text-cyan-300">
+                            {c.code}
+                          </span>
+                          <span className="font-semibold text-white">{c.customerName}</span>
+                          <span className="rounded border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 font-mono-num text-[10px] font-bold text-cyan-200">
+                            {c.planDays} วัน
+                          </span>
+                          {isSusp ? (
+                            <span className="rounded border border-red-500/40 bg-red-500/15 px-2 py-0.5 text-[10px] font-bold text-red-300">
+                              ถูกระงับ
+                            </span>
+                          ) : isWaiting ? (
+                            <span className="rounded border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                              รอเปิดใช้
+                            </span>
+                          ) : isExpired ? (
+                            <span className="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                              หมดอายุแล้ว
+                            </span>
+                          ) : (
+                            <span className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono-num text-[10px] font-bold text-emerald-300">
+                              เหลือ {formatRemainingTime(remMs)}
+                            </span>
+                          )}
+                          <span className="rounded border border-neutral-700 bg-black/40 px-2 py-0.5 text-[10px] text-neutral-300">
+                            {c.boundDeviceId ? 'ผูกเครื่องแล้ว (1 เครื่อง)' : 'ยังไม่ผูกเครื่อง'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[11px] font-mono-num text-neutral-400">
+                          <span>บันทึกเข้าตัวตรวจสอบ: {formatDateTh(c.monitoredSinceMs ?? c.createdAtMs)}</span>
+                          <span className="text-cyan-300">
+                            ตรวจแล้ว {c.monitorCheckCount ?? 1} ครั้ง
+                          </span>
+                          <span>ตรวจล่าสุด: {formatDateTh(c.lastMonitoredAtMs ?? c.updatedAtMs)}</span>
+                          {!isWaiting && <span>หมดอายุ: {formatDateTh(c.expiresAtMs)}</span>}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyText(c.code, `inspect-${c.code}`, `คัดลอกรหัส ${c.code} แล้ว`)}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-cyan-500/35 bg-cyan-500/10 hover:bg-cyan-500/20 px-3 py-1.5 text-[11px] font-semibold text-cyan-200 transition-colors shrink-0 self-start lg:self-center"
+                      >
+                        {copiedKey === `inspect-${c.code}` ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>{copiedKey === `inspect-${c.code}` ? 'คัดลอกแล้ว' : 'คัดลอกคีย์'}</span>
+                      </button>
                     </div>
-                    <p className="text-neutral-300 text-[11px]">{log.detail}</p>
-                  </div>
-                  <div className="text-[10px] font-mono-num text-neutral-500 shrink-0">
-                    {formatDateTh(log.createdAtMs)}
-                  </div>
-                </div>
-              ))}
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-2xl border border-emerald-500/25 carbon-panel p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between border-b border-emerald-500/15 pb-3">
+              <h2 className="font-display text-base font-bold text-white">
+                ประวัติการออกรหัสและจัดการสิทธิ์ (ล่าสุด 200 รายการ)
+              </h2>
+              <span className="text-[11px] text-neutral-400 font-mono-num">Audit Log</span>
             </div>
-          )}
-        </section>
+
+            {auditLogs.length === 0 ? (
+              <div className="py-8 text-center text-xs text-neutral-400">
+                ยังไม่มีประวัติคำสั่ง
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {auditLogs.map((log) => (
+                  <div
+                    key={log.id}
+                    className={`rounded-lg border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+                      log.action === 'TRACK_LONG_KEY'
+                        ? 'border-cyan-400/35 bg-cyan-950/20'
+                        : 'border-emerald-500/20 bg-[#040906]/85'
+                    }`}
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`rounded border px-1.5 py-0.5 font-mono-num text-[10px] font-bold ${
+                            log.action === 'TRACK_LONG_KEY'
+                              ? 'bg-cyan-500/20 border-cyan-400/45 text-cyan-200'
+                              : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                          }`}
+                        >
+                          {log.action === 'TRACK_LONG_KEY' ? 'ตรวจสอบ >15 วัน' : log.action}
+                        </span>
+                        <span className="font-mono-num font-semibold text-white">
+                          {log.targetCode}
+                        </span>
+                      </div>
+                      <p className="text-neutral-300 text-[11px]">{log.detail}</p>
+                    </div>
+                    <div className="text-[10px] font-mono-num text-neutral-500 shrink-0">
+                      {formatDateTh(log.createdAtMs)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
       {activeTab === 'FLASH_LOGS' && (

@@ -74,6 +74,7 @@ import type { SharedVaultFileRecord } from '../lib/accessClient';
 import { loadBinBlob } from '../utils/binBlobStore';
 import type { AfRealtimeDelayMs } from '../hooks/useBwjTelemetry';
 import { resolveCalibratedAfr } from '../lib/scooterAfHelper';
+import { resolveAfrGaugeVisual } from '../lib/afrGaugeVisuals';
 import { EcuStatusReadCard, LatestReadEcuSnapshot } from './EcuStatusReadCard';
 
 export interface LoadedBinEntry {
@@ -1438,12 +1439,18 @@ export const Menu3Sensors: React.FC<Menu3SensorsProps> = ({
     live.timestamp > 0 &&
     (live.rpm > 0 || live.batteryV > 0 || live.ectC > 0 || live.tpsPct > 0 || live.afr > 0);
   const displayAfr = resolveCalibratedAfr(live, 'NARROWBAND_STOCK') || live.afr;
-  const afrGaugePct = isEngineRunning ? Math.max(0, Math.min(100, ((displayAfr - 11.0) / 5.5) * 100)) : 0;
+  const afrVisual = resolveAfrGaugeVisual(displayAfr, isEngineRunning, fuelUnit);
+  const afrGaugePct = afrVisual.markerPct;
 
   return (
     <div className="space-y-2.5">
       {/* Compact Horizontal Top Bar: Title + Live Sensors Strip + Stoichiometry Meter + Rotate Toggle */}
-      <section className="rounded-2xl border border-emerald-500/30 carbon-panel p-2.5 sm:px-4 sm:py-2.5 space-y-2">
+      <section
+        className="relative overflow-hidden rounded-2xl border carbon-panel p-2.5 sm:px-4 sm:py-2.5 space-y-2 bwj-afr-transition"
+        style={{
+          borderColor: afrVisual.isOptimal ? afrVisual.borderColor : 'rgba(16, 185, 129, 0.3)',
+        }}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             {onBackHome && (
@@ -1488,9 +1495,19 @@ export const Menu3Sensors: React.FC<Menu3SensorsProps> = ({
                 </strong>
               </span>
               <span className="text-neutral-700">·</span>
-              <span>
+              <span className="inline-flex items-center gap-1.5">
+                {afrVisual.isOptimal && (
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 rounded-full bg-emerald-300 bwj-afr-dot-pulse"
+                  />
+                )}
                 <span className="text-neutral-400">{fuelUnit} </span>
-                <strong className="text-emerald-400">
+                <strong
+                  className={`bwj-afr-transition ${
+                    isEngineRunning ? afrVisual.textColorClass : 'text-neutral-500'
+                  }`}
+                >
                   {isEngineRunning ? formatFuelValue(displayAfr, fuelUnit) : '--'}
                 </strong>
               </span>
@@ -1583,31 +1600,98 @@ export const Menu3Sensors: React.FC<Menu3SensorsProps> = ({
         </div>
 
         {/* Inline Horizontal AFR Stoichiometry Meter */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 pt-1 border-t border-emerald-500/15">
-          <span className="text-[11px] font-semibold text-neutral-400 whitespace-nowrap">
-            แถบหนา-บาง ({fuelUnit}):
-          </span>
-          <div className="flex-1 flex items-center gap-3">
+        <div
+          className={`relative overflow-hidden flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 pt-1.5 pb-1 px-2 rounded-xl border border-transparent bwj-afr-transition ${
+            afrVisual.isOptimal ? 'bwj-afr-gradient-flow' : ''
+          }`}
+          style={{
+            backgroundImage: afrVisual.isOptimal ? afrVisual.surfaceGradient : undefined,
+            borderColor: afrVisual.isOptimal ? afrVisual.borderColor : 'rgba(16, 185, 129, 0.14)',
+            boxShadow: afrVisual.isOptimal
+              ? '0 0 18px rgba(16, 185, 129, 0.18)'
+              : 'none',
+          }}
+        >
+          {afrVisual.isOptimal && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bwj-afr-optimal-aura"
+              style={{ background: afrVisual.auraGradient }}
+            />
+          )}
+          <div className="relative z-10 flex items-center gap-2 whitespace-nowrap">
+            <span className="text-[11px] font-semibold text-neutral-300">
+              แถบหนา-บาง ({fuelUnit}):
+            </span>
+            {isEngineRunning && (
+              <span
+                className={`inline-flex items-center gap-1 font-mono-num text-[11px] font-semibold bwj-afr-transition ${afrVisual.textColorClass}`}
+              >
+                {afrVisual.isOptimal && (
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 rounded-full bg-emerald-300 bwj-afr-dot-pulse"
+                  />
+                )}
+                <span>{afrVisual.label}</span>
+              </span>
+            )}
+          </div>
+          <div className="relative z-10 flex-1 flex items-center gap-3">
             <span className="font-mono-num text-[10px] text-cyan-300 whitespace-nowrap">
-              หนา 11.0
+              {afrVisual.scaleMinLabel}
             </span>
             <div
-              className="relative flex-1 h-2.5 rounded-full border border-white/10"
+              className="relative flex-1 h-3 rounded-full border border-white/15 bwj-afr-transition"
               style={{
-                background: tableGradient
+                backgroundImage: tableGradient
                   ? `linear-gradient(to right, ${tableGradient.richColor} 0%, ${tableGradient.idealColor} 50%, ${tableGradient.leanColor} 100%)`
-                  : 'linear-gradient(to right, #06b6d4 0%, #10b981 35%, #fbbf24 70%, #ef4444 100%)',
+                  : afrVisual.spectrumGradient,
               }}
             >
+              {/* Optimal Torque / Power Target Band */}
+              <div
+                aria-hidden="true"
+                className={`absolute inset-y-0 rounded-sm border border-emerald-200/75 bg-emerald-300/25 bwj-afr-transition ${
+                  afrVisual.zone === 'OPTIMAL_POWER' ? 'bwj-afr-zone-band-pulse' : 'opacity-45'
+                }`}
+                style={{
+                  left: `${afrVisual.powerZoneRangePct.left}%`,
+                  width: `${afrVisual.powerZoneRangePct.width}%`,
+                }}
+              />
+              {/* Optimal Stoich Target Band */}
+              <div
+                aria-hidden="true"
+                className={`absolute inset-y-0 rounded-sm border border-teal-200/75 bg-teal-300/25 bwj-afr-transition ${
+                  afrVisual.zone === 'OPTIMAL_STOICH' ? 'bwj-afr-zone-band-pulse' : 'opacity-45'
+                }`}
+                style={{
+                  left: `${afrVisual.stoichZoneRangePct.left}%`,
+                  width: `${afrVisual.stoichZoneRangePct.width}%`,
+                }}
+              />
               {isEngineRunning && (
-                <div
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-4 w-1.5 rounded-sm bg-white border border-[#040906]"
-                  style={{ left: `${afrGaugePct}%` }}
-                />
+                <>
+                  {afrVisual.isOptimal && (
+                    <div
+                      aria-hidden="true"
+                      className="absolute top-1/2 h-5 w-5 rounded-full bg-emerald-300/50 blur-[3px] bwj-afr-marker-pulse pointer-events-none"
+                      style={{ left: `${afrGaugePct}%` }}
+                    />
+                  )}
+                  <div
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-4.5 w-1.5 rounded-sm bg-white border border-[#040906] transition-[left] duration-300 ease-out"
+                    style={{
+                      left: `${afrGaugePct}%`,
+                      boxShadow: afrVisual.markerGlowShadow,
+                    }}
+                  />
+                </>
               )}
             </div>
             <span className="font-mono-num text-[10px] text-red-300 whitespace-nowrap">
-              บาง 16.5
+              {afrVisual.scaleMaxLabel}
             </span>
           </div>
           {onChangeAfDelayMs && (
@@ -2092,6 +2176,13 @@ export const Menu4Tuning: React.FC<Menu4TuningProps> = ({
       liveTelemetry.ectC > 0 ||
       liveTelemetry.tpsPct > 0 ||
       liveTelemetry.afr > 0);
+  const calibratedMenu1Afr =
+    resolveCalibratedAfr(liveTelemetry, 'NARROWBAND_STOCK') || liveTelemetry.afr;
+  const menu1AfrVisual = resolveAfrGaugeVisual(
+    calibratedMenu1Afr,
+    isEngineRunning,
+    fuelUnit
+  );
   const flashPct = kline.progress?.percentage
     ? Math.round(kline.progress.percentage * 100)
     : 0;
@@ -2187,10 +2278,20 @@ export const Menu4Tuning: React.FC<Menu4TuningProps> = ({
                 </strong>
               </span>
               <span className="text-neutral-700">·</span>
-              <span>
+              <span className="inline-flex items-center gap-1.5">
+                {menu1AfrVisual.isOptimal && (
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 rounded-full bg-emerald-300 bwj-afr-dot-pulse"
+                  />
+                )}
                 <span className="text-neutral-400">{fuelUnit} </span>
-                <strong className="text-emerald-400">
-                  {isEngineRunning ? formatFuelValue(liveTelemetry.afr, fuelUnit) : '--'}
+                <strong
+                  className={`bwj-afr-transition ${
+                    isEngineRunning ? menu1AfrVisual.textColorClass : 'text-neutral-500'
+                  }`}
+                >
+                  {isEngineRunning ? formatFuelValue(calibratedMenu1Afr, fuelUnit) : '--'}
                 </strong>
               </span>
               <span className="text-neutral-700">·</span>
@@ -2313,10 +2414,20 @@ export const Menu4Tuning: React.FC<Menu4TuningProps> = ({
                 </strong>
               </span>
               <span className="text-neutral-600">·</span>
-              <span>
+              <span className="inline-flex items-center gap-1.5">
+                {menu1AfrVisual.isOptimal && (
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 rounded-full bg-emerald-300 bwj-afr-dot-pulse"
+                  />
+                )}
                 <span className="text-neutral-400">{fuelUnit} </span>
-                <strong className="text-purple-300">
-                  {isEngineRunning ? formatFuelValue(liveTelemetry.afr, fuelUnit) : '--'}
+                <strong
+                  className={`bwj-afr-transition ${
+                    isEngineRunning ? menu1AfrVisual.textColorClass : 'text-neutral-500'
+                  }`}
+                >
+                  {isEngineRunning ? formatFuelValue(calibratedMenu1Afr, fuelUnit) : '--'}
                 </strong>
               </span>
               <span className="text-neutral-600">·</span>

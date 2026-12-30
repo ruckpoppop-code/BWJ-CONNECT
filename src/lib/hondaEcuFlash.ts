@@ -3125,6 +3125,14 @@ export class HondaEcuFlasher {
         await this._send(KA, KA.length, 0, 400);
         await this._send(CMD_0D, CMD_0D.length, 0, 800);
       }
+      if (this._abort) return false;
+
+      const KEIHIN_TRANSFER_EXIT = b([0x7e, 0x05, 0x04, 0x01, 0x78]);
+      const KEIHIN_ECU_RESET = b([0x7e, 0x05, 0x05, 0x01, 0x77]);
+      await this._send(KEIHIN_TRANSFER_EXIT, KEIHIN_TRANSFER_EXIT.length, 0, 800);
+      await this._delay(200);
+      if (this._abort) return false;
+      await this._send(KEIHIN_ECU_RESET, KEIHIN_ECU_RESET.length, 0, 800);
 
       this._emit('status', 'เขียนข้อมูลและปิดงานกล่อง Keihin สำเร็จ 100% ✓');
       return true;

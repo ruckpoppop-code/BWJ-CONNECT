@@ -15,6 +15,7 @@ import {
 } from '../types/remap';
 import { formatDistance, formatDuration, formatFuelValue } from '../utils/storage';
 import { resolveCalibratedAfr } from '../lib/scooterAfHelper';
+import { resolveAfrGaugeVisual } from '../lib/afrGaugeVisuals';
 
 interface BwjConnectClusterProps {
   activeEcuCode: string;
@@ -89,6 +90,7 @@ export const BwjConnectCluster: React.FC<BwjConnectClusterProps> = ({
     : 0;
   const rpmPct = Math.round(rpmRatio * 100);
   const displayAfr = resolveCalibratedAfr(liveTelemetry, 'NARROWBAND_STOCK') || liveTelemetry.afr;
+  const afrVisual = resolveAfrGaugeVisual(displayAfr, isEngineRunning, fuelUnit);
   const isHotEct = isEngineRunning && liveTelemetry.ectC >= 102;
   const isLeanUnderLoad =
     isEngineRunning && liveTelemetry.tpsPct >= 60 && displayAfr > 14.5;
@@ -375,17 +377,51 @@ export const BwjConnectCluster: React.FC<BwjConnectClusterProps> = ({
 
             {/* 3 Engine Metrics — displayed ONLY when OTG connected AND engine started */}
             <div className="grid grid-cols-3 gap-2.5">
-              <div className="rounded-lg border border-emerald-500/20 bg-[#040906]/85 px-3 py-2.5">
-                <p className="text-[11px] text-neutral-400">
-                  O2 พื้นฐาน ({fuelUnit})
-                </p>
+              <div
+                className={`relative overflow-hidden rounded-lg border px-3 py-2.5 bwj-afr-transition ${
+                  afrVisual.isOptimal ? 'bwj-afr-gradient-flow' : ''
+                }`}
+                style={{
+                  borderColor: afrVisual.borderColor,
+                  backgroundColor: 'rgba(4, 9, 6, 0.85)',
+                  backgroundImage: isEngineRunning ? afrVisual.surfaceGradient : undefined,
+                  boxShadow: afrVisual.isOptimal
+                    ? '0 0 18px rgba(16, 185, 129, 0.2), inset 0 0 14px rgba(16, 185, 129, 0.1)'
+                    : 'none',
+                }}
+              >
+                {afrVisual.isOptimal && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bwj-afr-optimal-aura"
+                    style={{ background: afrVisual.auraGradient }}
+                  />
+                )}
+                <div className="relative z-10 flex items-center justify-between gap-1 text-[11px] text-neutral-400">
+                  <span>O2 พื้นฐาน ({fuelUnit})</span>
+                  {isEngineRunning && (
+                    <span
+                      className={`inline-flex items-center gap-1 font-mono-num text-[10px] font-semibold bwj-afr-transition ${
+                        isLeanUnderLoad ? 'text-rose-300' : afrVisual.textColorClass
+                      }`}
+                    >
+                      {afrVisual.isOptimal && !isLeanUnderLoad && (
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 rounded-full bg-emerald-300 bwj-afr-dot-pulse"
+                        />
+                      )}
+                      <span>{isLeanUnderLoad ? 'บางมีโหลด' : afrVisual.label}</span>
+                    </span>
+                  )}
+                </div>
                 <p
-                  className={`mt-0.5 font-mono-num text-base font-bold ${
+                  className={`relative z-10 mt-0.5 font-mono-num text-base font-bold bwj-afr-transition ${
                     !isEngineRunning
                       ? 'text-neutral-500'
                       : isLeanUnderLoad
-                      ? 'text-red-400'
-                      : 'text-emerald-400'
+                      ? 'text-rose-300'
+                      : afrVisual.textColorClass
                   }`}
                 >
                   {isEngineRunning
@@ -394,6 +430,40 @@ export const BwjConnectCluster: React.FC<BwjConnectClusterProps> = ({
                       : formatFuelValue(displayAfr, fuelUnit)
                     : '--'}
                 </p>
+                <div
+                  className="relative z-10 mt-1.5 h-1.5 w-full rounded-full border border-white/10 bwj-afr-transition"
+                  style={{ backgroundImage: afrVisual.spectrumGradient }}
+                >
+                  <div
+                    aria-hidden="true"
+                    className={`absolute inset-y-0 rounded-sm bg-emerald-200/30 bwj-afr-transition ${
+                      afrVisual.zone === 'OPTIMAL_POWER' ? 'bwj-afr-zone-band-pulse' : 'opacity-45'
+                    }`}
+                    style={{
+                      left: `${afrVisual.powerZoneRangePct.left}%`,
+                      width: `${afrVisual.powerZoneRangePct.width}%`,
+                    }}
+                  />
+                  <div
+                    aria-hidden="true"
+                    className={`absolute inset-y-0 rounded-sm bg-teal-200/30 bwj-afr-transition ${
+                      afrVisual.zone === 'OPTIMAL_STOICH' ? 'bwj-afr-zone-band-pulse' : 'opacity-45'
+                    }`}
+                    style={{
+                      left: `${afrVisual.stoichZoneRangePct.left}%`,
+                      width: `${afrVisual.stoichZoneRangePct.width}%`,
+                    }}
+                  />
+                  {isEngineRunning && (
+                    <div
+                      className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-2.5 w-1 rounded-sm bg-white border border-[#040906] transition-[left] duration-300 ease-out"
+                      style={{
+                        left: `${afrVisual.markerPct}%`,
+                        boxShadow: afrVisual.markerGlowShadow,
+                      }}
+                    />
+                  )}
+                </div>
               </div>
               <div className="rounded-lg border border-emerald-500/20 bg-[#040906]/85 px-3 py-2.5">
                 <p className="text-[11px] text-neutral-400">ความร้อนน้ำ</p>

@@ -41,9 +41,12 @@ interface AccessContextValue {
   hasAppUpdate: boolean;
   latestAppVersion: string;
   applyAppUpdate: () => void;
-  enterWithCode: (code: string, customerName?: string) => Promise<void>;
-  enterWithPhone: (phone: string, customerName?: string) => Promise<void>;
-  enterAuto: (input: string, customerName?: string) => Promise<void>;
+  rememberKey: boolean;
+  setRememberKey: (enabled: boolean) => void;
+  forgetSavedKey: () => void;
+  enterWithCode: (code: string, customerName?: string, options?: { remember?: boolean }) => Promise<void>;
+  enterWithPhone: (phone: string, customerName?: string, options?: { remember?: boolean }) => Promise<void>;
+  enterAuto: (input: string, customerName?: string, options?: { remember?: boolean }) => Promise<void>;
   claimAdmin: (passcode: string) => Promise<void>;
   enterAsAdmin: (passcode: string) => Promise<void>;
   commitSession: (next: AccessSessionView) => void;
@@ -52,7 +55,7 @@ interface AccessContextValue {
 }
 
 const AccessContext = createContext<AccessContextValue | null>(null);
-const CLIENT_APP_VERSION = '2026.12.13-7';
+const CLIENT_APP_VERSION = '2026.12.30-1';
 const ACK_APP_VERSION_KEY = 'bwj_ack_app_version_v1';
 
 export function sanitizeAccessInput(raw: string): string {
@@ -83,10 +86,39 @@ export const AccessProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [bootstrapIosUrl, setBootstrapIosUrl] = useState<string>('');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [hasAppUpdate, setHasAppUpdate] = useState<boolean>(false);
+  const [rememberKey, setRememberKeyState] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      return window.localStorage.getItem('bwj_remember_login_key') !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const initialReleaseMsRef = useRef<number | null>(null);
   const sessionRef = useRef<AccessSessionView | null>(null);
   sessionRef.current = session;
   const refreshPromiseRef = useRef<Promise<boolean> | null>(null);
+
+  const setRememberKey = useCallback((enabled: boolean) => {
+    setRememberKeyState(enabled);
+    try {
+      window.localStorage.setItem('bwj_remember_login_key', enabled ? 'true' : 'false');
+      if (!enabled) {
+        window.localStorage.removeItem('bwj_saved_login_key');
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const forgetSavedKey = useCallback(() => {
+    try {
+      window.localStorage.removeItem('bwj_saved_login_key');
+      window.localStorage.removeItem('bwj_user_signed_out');
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const clearAutoKeyError = useCallback(() => setAutoKeyError(null), []);
 
@@ -163,6 +195,19 @@ export const AccessProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setSession(restored);
           setNowMs(Date.now());
           restoredSession = true;
+          if (restored.role === 'USER' && restored.code) {
+            try {
+              const prefRemember = window.localStorage.getItem('bwj_remember_login_key') !== 'false';
+              if (prefRemember) {
+                const candidate = (restored.phone || restored.code).trim();
+                if (candidate) {
+                  window.localStorage.setItem('bwj_saved_login_key', candidate);
+                }
+              }
+            } catch {
+              // ignore
+            }
+          }
         }
       } catch (err) {
         if (!cancelled && err instanceof ApiHttpError && err.status === 403) {
@@ -174,14 +219,16 @@ export const AccessProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!restoredSession && !cancelled) {
         let isManualSignedOut = false;
         let storedKey = '';
+        let prefRemember = true;
         try {
+          prefRemember = window.localStorage.getItem('bwj_remember_login_key') !== 'false';
           isManualSignedOut = window.localStorage.getItem('bwj_user_signed_out') === 'true';
           storedKey = sanitizeAccessInput(window.localStorage.getItem('bwj_saved_login_key') || '');
         } catch {
           // ignore
         }
 
-        const candidateKey = storedKey;
+        const candidateKey = prefRemember ? storedKey : '';
         if (!isManualSignedOut && candidateKey) {
           try {
             const normalized = looksLikePhoneInput(candidateKey)
@@ -241,13 +288,15 @@ export const AccessProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (err instanceof ApiHttpError && err.status === 401 && sessionRef.current?.role !== 'ADMIN') {
           let isManualSignedOut = false;
           let savedKey = '';
+          let prefRemember = true;
           try {
+            prefRemember = window.localStorage.getItem('bwj_remember_login_key') !== 'false';
             isManualSignedOut = window.localStorage.getItem('bwj_user_signed_out') === 'true';
             savedKey = sanitizeAccessInput(window.localStorage.getItem('bwj_saved_login_key') || '');
           } catch {
             // ignore
           }
-          if (!isManualSignedOut && savedKey) {
+          if (prefRemember && !isManualSignedOut && savedKey) {
             try {
               const recovered = looksLikePhoneInput(savedKey)
                 ? await loginWithPhone(savedKey)
@@ -426,39 +475,59 @@ export const AccessProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [session, nowMs]);
 
-  const enterWithCode = useCallback(async (code: string, customerName?: string) => {
-    const cleanCode = sanitizeAccessInput(code).toUpperCase().replace(/\s+/g, '');
-    const next = await activateAccessCode(cleanCode, customerName);
-    try {
-      window.localStorage.setItem('bwj_saved_login_key', cleanCode);
-      window.localStorage.removeItem('bwj_user_signed_out');
-    } catch {
-      // ignore
-    }
-    setSession(next);
-    setNowMs(Date.now());
-  }, []);
+  const enterWithCode = useCallback(
+    async (code: string, customerName?: string, options?: { remember?: boolean }) => {
+      const cleanCode = sanitizeAccessInput(code).toUpperCase().replace(/\s+/g, '');
+      const shouldRemember = options?.remember ?? rememberKey;
+      const next = await activateAccessCode(cleanCode, customerName);
+      try {
+        window.localStorage.setItem('bwj_remember_login_key', shouldRemember ? 'true' : 'false');
+        if (shouldRemember) {
+          window.localStorage.setItem('bwj_saved_login_key', cleanCode);
+        } else {
+          window.localStorage.removeItem('bwj_saved_login_key');
+        }
+        window.localStorage.removeItem('bwj_user_signed_out');
+      } catch {
+        // ignore
+      }
+      setRememberKeyState(shouldRemember);
+      setSession(next);
+      setNowMs(Date.now());
+    },
+    [rememberKey]
+  );
 
-  const enterWithPhone = useCallback(async (phone: string, customerName?: string) => {
-    const cleanPhone = sanitizeAccessInput(phone);
-    const next = await loginWithPhone(cleanPhone, customerName);
-    try {
-      window.localStorage.setItem('bwj_saved_login_key', cleanPhone);
-      window.localStorage.removeItem('bwj_user_signed_out');
-    } catch {
-      // ignore
-    }
-    setSession(next);
-    setNowMs(Date.now());
-  }, []);
+  const enterWithPhone = useCallback(
+    async (phone: string, customerName?: string, options?: { remember?: boolean }) => {
+      const cleanPhone = sanitizeAccessInput(phone);
+      const shouldRemember = options?.remember ?? rememberKey;
+      const next = await loginWithPhone(cleanPhone, customerName);
+      try {
+        window.localStorage.setItem('bwj_remember_login_key', shouldRemember ? 'true' : 'false');
+        if (shouldRemember) {
+          window.localStorage.setItem('bwj_saved_login_key', cleanPhone);
+        } else {
+          window.localStorage.removeItem('bwj_saved_login_key');
+        }
+        window.localStorage.removeItem('bwj_user_signed_out');
+      } catch {
+        // ignore
+      }
+      setRememberKeyState(shouldRemember);
+      setSession(next);
+      setNowMs(Date.now());
+    },
+    [rememberKey]
+  );
 
   const enterAuto = useCallback(
-    async (input: string, customerName?: string) => {
+    async (input: string, customerName?: string, options?: { remember?: boolean }) => {
       const clean = sanitizeAccessInput(input);
       if (looksLikePhoneInput(clean)) {
-        await enterWithPhone(clean, customerName);
+        await enterWithPhone(clean, customerName, options);
       } else {
-        await enterWithCode(clean.toUpperCase().replace(/\s+/g, ''), customerName);
+        await enterWithCode(clean.toUpperCase().replace(/\s+/g, ''), customerName, options);
       }
     },
     [enterWithCode, enterWithPhone]
@@ -506,6 +575,9 @@ export const AccessProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         hasAppUpdate,
         latestAppVersion: session?.systemConfig?.appVersion || 'ล่าสุด',
         applyAppUpdate,
+        rememberKey,
+        setRememberKey,
+        forgetSavedKey,
         enterWithCode,
         enterWithPhone,
         enterAuto,

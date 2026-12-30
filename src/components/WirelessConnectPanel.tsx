@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   Code2,
   Copy,
+  Download,
+  ExternalLink,
   Gauge,
   Globe,
   KeyRound,
@@ -28,6 +30,7 @@ import {
 } from 'lucide-react';
 import type { UseKlineAutoConnectReturn } from '../hooks/useKlineAutoConnect';
 import {
+  ESP32_BLE_BRIDGE_SKETCH,
   ESP32_KLINE_BRIDGE_SKETCH,
   Esp32WifiBoardConfig,
   buildEsp32WifiEndpointUrl,
@@ -112,8 +115,10 @@ export const WirelessConnectPanel: React.FC<WirelessConnectPanelProps> = ({
   const [commandText, setCommandText] = useState('');
   const [sendAsHex, setSendAsHex] = useState(false);
   const [showBridgeSketch, setShowBridgeSketch] = useState(false);
+  const [showBleSketch, setShowBleSketch] = useState(false);
   const [showGuideSign, setShowGuideSign] = useState(false);
   const [copiedSketch, setCopiedSketch] = useState(false);
+  const [copiedBleSketch, setCopiedBleSketch] = useState(false);
   const [copiedLocalUrl, setCopiedLocalUrl] = useState(false);
   const [copiedBluefyUrl, setCopiedBluefyUrl] = useState(false);
   const [permState, setPermState] = useState<{
@@ -140,6 +145,8 @@ export const WirelessConnectPanel: React.FC<WirelessConnectPanelProps> = ({
     (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
   const localBoardUrl = `http://${boardConfig.apIp || '192.168.4.1'}/`;
+  const BLUEFY_APP_STORE_URL =
+    'https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055';
 
   const handleCopyLocalUrl = async () => {
     try {
@@ -181,6 +188,27 @@ export const WirelessConnectPanel: React.FC<WirelessConnectPanelProps> = ({
       window.setTimeout(() => setCopiedSketch(false), 1800);
     } catch {
       setCopiedSketch(false);
+    }
+  };
+
+  const handleCopyBleSketch = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(ESP32_BLE_BRIDGE_SKETCH);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = ESP32_BLE_BRIDGE_SKETCH;
+        ta.setAttribute('readonly', '');
+        ta.className = 'fixed opacity-0 pointer-events-none';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedBleSketch(true);
+      window.setTimeout(() => setCopiedBleSketch(false), 1800);
+    } catch {
+      setCopiedBleSketch(false);
     }
   };
 
@@ -325,7 +353,7 @@ export const WirelessConnectPanel: React.FC<WirelessConnectPanelProps> = ({
     setActiveTab('BLUETOOTH');
     if (!wirelessStats.bluetoothSupported) {
       setPermMsg(
-        'เบราว์เซอร์นี้ไม่รองรับ Web Bluetooth (เช่น iPhone Safari) — ให้ใช้ Chrome บน Android หรือเปิด Wi-Fi โดยตรง'
+        'เบราว์เซอร์นี้ไม่รองรับ Web Bluetooth (เช่น iPhone Safari) — ให้โหลดและเปิดลิงก์แอปนี้ใน Bluefy เพื่อเชื่อม Bluetooth ได้ทันที'
       );
       return;
     }
@@ -604,29 +632,36 @@ export const WirelessConnectPanel: React.FC<WirelessConnectPanelProps> = ({
                 </div>
 
                 {!isBleConnected ? (
-                  <button
-                    type="button"
-                    disabled={
-                      !wirelessStats.bluetoothSupported || isAutoScanning
-                    }
-                    onClick={() => void connectBluetooth()}
-                    className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors min-h-[42px] whitespace-nowrap shrink-0 ${
-                      wirelessStats.bluetoothSupported
-                        ? 'bg-sky-500 hover:bg-sky-400 text-[#031018]'
-                        : 'bg-neutral-800 text-neutral-500 cursor-not-allowed'
-                    }`}
-                  >
-                    {isAutoScanning ? (
-                      <RefreshCw className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Bluetooth className="h-4 w-4" />
-                    )}
-                    <span>
-                      {isAutoScanning
-                        ? 'กำลังเชื่อมต่อ...'
-                        : 'ค้นหาและเชื่อม Bluetooth'}
-                    </span>
-                  </button>
+                  !wirelessStats.bluetoothSupported ? (
+                    <a
+                      href={BLUEFY_APP_STORE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-sky-500 hover:bg-sky-400 px-4 py-2.5 text-xs font-bold text-[#031018] transition-colors min-h-[42px] whitespace-nowrap shrink-0"
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>เปิดโหลด Bluefy (App Store)</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isAutoScanning}
+                      onClick={() => void connectBluetooth()}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-60 px-4 py-2.5 text-xs font-bold text-[#031018] transition-colors min-h-[42px] whitespace-nowrap shrink-0"
+                    >
+                      {isAutoScanning ? (
+                        <RefreshCw className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Bluetooth className="h-4 w-4" />
+                      )}
+                      <span>
+                        {isAutoScanning
+                          ? 'กำลังเชื่อมต่อ...'
+                          : 'ค้นหาและเชื่อม Bluetooth'}
+                      </span>
+                    </button>
+                  )
                 ) : (
                   <button
                     type="button"
@@ -679,35 +714,34 @@ export const WirelessConnectPanel: React.FC<WirelessConnectPanelProps> = ({
                 <div className="rounded-lg border border-sky-500/35 bg-sky-950/30 px-3 py-2.5 text-[11px] leading-relaxed text-sky-100 space-y-2">
                   <div>
                     <strong className="block font-bold text-sky-300">
-                      iPhone / iOS Safari ไม่รองรับ Web Bluetooth
+                      iPhone / iOS Safari ไม่รองรับ Web Bluetooth — ใช้แอป Bluefy แทนได้เลย
                     </strong>
                     <span className="block mt-1">
-                      • <strong>BLE ผ่านแอป Bluefy (ฟรี ใช้เน็ต 4G/5G ได้ตลอด):</strong> คัดลอกลิงก์นี้ไปเปิดในแอป <strong>Bluefy</strong> แล้วกดเชื่อม <strong>BWJ-KLINE-BLE</strong> จากในแอปได้เลย <em>(อย่าจับคู่ใน ตั้งค่า → บลูทูธ ก่อน)</em>
+                      • <strong>BLE ผ่านแอป Bluefy (ฟรี ใช้เน็ต 4G/5G ได้ตลอด):</strong> กดโหลดแอป <strong>Bluefy</strong> จาก App Store แล้วคัดลอกลิงก์นี้ไปเปิดใน Bluefy จากนั้นกดเชื่อม <strong>BWJ-FLASH-BLE</strong> ได้ทันที <em>(อย่าจับคู่ใน ตั้งค่า → บลูทูธ ก่อน)</em>
                     </span>
                     <span className="block mt-0.5">
                       • <strong>Wi-Fi ใน Safari โดยตรง:</strong> ต่อ Wi-Fi <strong>BWJ-WIFI</strong> → กด “ใช้ Wi-Fi ต่อ” → ปิด 4G/5G ชั่วคราว → เปิด{' '}
                       <span className="font-mono-num">{localBoardUrl}</span>
                     </span>
-                    <span className="block mt-0.5">
-                      • <strong>แอป iOS แท้ (BLE ครั้งเดียวจบ):</strong> สั่งบิลด์ไฟล์ <strong>.ipa</strong> จาก GitHub Actions (<em>Build iOS (IPA)</em>) ลงผ่าน TestFlight / Sideloadly / AltStore
-                    </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={BLUEFY_APP_STORE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 px-3 py-2 text-[11px] font-bold text-[#031018] min-h-[40px]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>โหลดแอป Bluefy (App Store)</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
                     <button
                       type="button"
                       onClick={() => void handleCopyBluefyUrl()}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 px-3 py-2 text-[11px] font-bold text-[#031018] min-h-[40px]"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/45 bg-black/40 hover:bg-black/60 px-3 py-2 text-[11px] font-bold text-sky-100 min-h-[40px]"
                     >
                       {copiedBluefyUrl ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                       <span>{copiedBluefyUrl ? 'คัดลอกลิงก์แล้ว! ไปวางใน Bluefy' : 'คัดลอกลิงก์เปิดใน Bluefy'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyLocalUrl()}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/45 bg-black/40 hover:bg-black/60 px-2.5 py-2 text-[11px] font-bold text-sky-100 min-h-[40px]"
-                    >
-                      {copiedLocalUrl ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                      <span>{copiedLocalUrl ? 'คัดลอกแล้ว' : `คัดลอก ${localBoardUrl}`}</span>
                     </button>
                     <button
                       type="button"
@@ -720,6 +754,54 @@ export const WirelessConnectPanel: React.FC<WirelessConnectPanelProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Copyable ESP32 BLE K-Line Bridge Sketch (.ino) */}
+              <div className="rounded-xl border border-sky-500/25 bg-black/45 overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Code2 className="h-4 w-4 text-sky-300 shrink-0" />
+                    <div className="min-w-0">
+                      <span className="block text-xs font-bold text-white truncate">
+                        โค้ด ESP32 BLE K-Line Bridge (.ino) — แฟลชครั้งเดียวจบ
+                      </span>
+                      <span className="block text-[10px] text-neutral-400 truncate font-mono-num">
+                        BWJ-FLASH-BLE · ส่งตรงไม่ตัด Echo · RX16 / TX17 / LED2 · 10,400 bps
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowBleSketch((prev) => !prev)}
+                      className="rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-neutral-200 transition-colors min-h-[36px]"
+                    >
+                      {showBleSketch ? 'ซ่อนโค้ด' : 'ดูโค้ด'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyBleSketch()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-sky-500 hover:bg-sky-400 px-3 py-1.5 text-[11px] font-bold text-[#031018] transition-colors min-h-[36px]"
+                    >
+                      {copiedBleSketch ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 shrink-0" />
+                          <span>คัดลอกแล้ว</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5 shrink-0" />
+                          <span>คัดลอกโค้ด</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+                {showBleSketch && (
+                  <pre className="max-h-72 overflow-auto border-t border-sky-500/20 bg-[#03070a] p-3 text-[11px] leading-relaxed font-mono-num text-sky-200">
+                    <code>{ESP32_BLE_BRIDGE_SKETCH}</code>
+                  </pre>
+                )}
+              </div>
             </div>
           )}
 

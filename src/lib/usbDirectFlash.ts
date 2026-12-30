@@ -703,6 +703,9 @@ export class DirectKlineFlasher {
           onLog('กล่อง Shindengen ปฏิเสธการยืนยันหลังเขียน — กรุณาอัดซ้ำในโหมด Recovery');
           return false;
         }
+        await this.sendCmd([0x72, 0x04, 0x37, 0x53], 0, 800);
+        await delay(200);
+        await this.sendCmd([0x72, 0x05, 0x11, 0x01, 0x77], 0, 800);
       } else {
         if (chunkSize === 64) {
           await this.sendCmd([0x7e, 0x05, 0x01, 0x07, 0x75], 0, 500);
@@ -721,6 +724,9 @@ export class DirectKlineFlasher {
         await delay(1000);
         await this.sendCmd(KA, 0, 400);
         await this.sendCmd([0x7e, 0x05, 0x01, 0x0d, 0x6f], 0, 800);
+        await this.sendCmd([0x7e, 0x05, 0x04, 0x01, 0x78], 0, 800);
+        await delay(200);
+        await this.sendCmd([0x7e, 0x05, 0x05, 0x01, 0x77], 0, 800);
       }
 
       onLog('อัดไฟล์สำเร็จ 100%! ปิดกุญแจ 5 วินาทีแล้วเปิดใหม่');

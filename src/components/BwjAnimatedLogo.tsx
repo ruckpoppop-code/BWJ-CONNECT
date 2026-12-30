@@ -7,8 +7,10 @@ export type BwjAnimatedLogoSize = 'sm' | 'md' | 'lg' | 'hero';
 
 interface BwjAnimatedLogoProps {
   size?: BwjAnimatedLogoSize;
-  /** Optional 0–100 progress value to render the outer emerald progress arc */
+  /** Optional 0–100 progress value to render the outer progress arc */
   progressPct?: number | null;
+  /** Visual color theme: default emerald BWJ or neon violet-cyan laser for flashing */
+  accentVariant?: 'emerald' | 'laser';
   className?: string;
 }
 
@@ -140,10 +142,12 @@ export const BwjMenuBannerLogo: React.FC<BwjMenuBannerLogoProps> = ({
 export const BwjAnimatedLogo: React.FC<BwjAnimatedLogoProps> = ({
   size = 'md',
   progressPct,
+  accentVariant = 'emerald',
   className = '',
 }) => {
   const [logoFailed, setLogoFailed] = useState(false);
   const preset = SIZE_PRESETS[size];
+  const isLaser = accentVariant === 'laser';
 
   const hasProgress =
     typeof progressPct === 'number' && Number.isFinite(progressPct);
@@ -161,9 +165,13 @@ export const BwjAnimatedLogo: React.FC<BwjAnimatedLogoProps> = ({
     <div
       className={`relative flex items-center justify-center shrink-0 select-none ${preset.outerClass} ${className}`}
     >
-      {/* Soft ambient emerald glow behind circle */}
+      {/* Soft ambient glow behind circle */}
       <div
-        className={`absolute rounded-full bg-emerald-500/20 pointer-events-none ${preset.glowClass}`}
+        className={`absolute rounded-full pointer-events-none ${
+          isLaser
+            ? 'bg-gradient-to-tr from-violet-600/35 via-fuchsia-500/20 to-cyan-400/35 bwj-laser-aura'
+            : 'bg-emerald-500/20'
+        } ${preset.glowClass}`}
         aria-hidden="true"
       />
 
@@ -174,12 +182,21 @@ export const BwjAnimatedLogo: React.FC<BwjAnimatedLogoProps> = ({
           viewBox="0 0 184 184"
           aria-hidden="true"
         >
+          {isLaser && (
+            <defs>
+              <linearGradient id="bwjLaserArcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#a855f7" />
+                <stop offset="55%" stopColor="#6366f1" />
+                <stop offset="100%" stopColor="#22d3ee" />
+              </linearGradient>
+            </defs>
+          )}
           <circle
             cx="92"
             cy="92"
             r={ringRadius}
             fill="none"
-            stroke="rgba(16, 185, 129, 0.16)"
+            stroke={isLaser ? 'rgba(139, 92, 246, 0.22)' : 'rgba(16, 185, 129, 0.16)'}
             strokeWidth={preset.svgStrokeWidth}
           />
           <circle
@@ -187,28 +204,43 @@ export const BwjAnimatedLogo: React.FC<BwjAnimatedLogoProps> = ({
             cy="92"
             r={ringRadius}
             fill="none"
-            stroke="#34d399"
+            stroke={isLaser ? 'url(#bwjLaserArcGrad)' : '#34d399'}
             strokeWidth={preset.svgStrokeWidth}
             strokeLinecap="round"
             strokeDasharray={ringCircumference}
             strokeDashoffset={arcOffset}
             className="transition-[stroke-dashoffset] duration-200"
+            style={
+              isLaser
+                ? { filter: 'drop-shadow(0 0 6px rgba(56, 189, 248, 0.8))' }
+                : undefined
+            }
           />
         </svg>
       )}
 
-      {/* Spinning green highlight runner ring */}
+      {/* Spinning highlight runner ring */}
       <div
-        className={`absolute rounded-full overflow-hidden shadow-[0_0_24px_rgba(34,197,94,0.42)] ${preset.ringInsetClass} ${preset.ringPadClass}`}
+        className={`absolute rounded-full overflow-hidden ${
+          isLaser
+            ? 'shadow-[0_0_28px_rgba(168,85,247,0.5),0_0_18px_rgba(34,211,238,0.45)]'
+            : 'shadow-[0_0_24px_rgba(34,197,94,0.42)]'
+        } ${preset.ringInsetClass} ${preset.ringPadClass}`}
         aria-hidden="true"
       >
-        <div className="bwj-logo-ring-runner absolute inset-[-18%]" />
-        <div className="relative h-full w-full rounded-full bg-[#030705]" />
+        <div
+          className={`absolute inset-[-18%] ${
+            isLaser ? 'bwj-logo-ring-runner-laser' : 'bwj-logo-ring-runner'
+          }`}
+        />
+        <div className="relative h-full w-full rounded-full bg-[#03050a]" />
       </div>
 
       {/* Inner circular BWJ logo image */}
       <div
-        className={`relative z-10 rounded-full overflow-hidden border-emerald-400/50 bg-[#030705] flex items-center justify-center shadow-inner ${preset.innerClass}`}
+        className={`relative z-10 rounded-full overflow-hidden bg-[#030705] flex items-center justify-center shadow-inner ${
+          isLaser ? 'border-cyan-300/60' : 'border-emerald-400/50'
+        } ${preset.innerClass}`}
       >
         {!logoFailed ? (
           <img
@@ -220,7 +252,9 @@ export const BwjAnimatedLogo: React.FC<BwjAnimatedLogoProps> = ({
           />
         ) : (
           <span
-            className={`font-display font-bold tracking-wider text-emerald-300 ${preset.fallbackTextClass}`}
+            className={`font-display font-bold tracking-wider ${
+              isLaser ? 'text-cyan-200' : 'text-emerald-300'
+            } ${preset.fallbackTextClass}`}
           >
             BWJ
           </span>
