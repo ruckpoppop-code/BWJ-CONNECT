@@ -55,7 +55,7 @@ interface AccessContextValue {
 }
 
 const AccessContext = createContext<AccessContextValue | null>(null);
-const CLIENT_APP_VERSION = '2026.12.30-1';
+const CLIENT_APP_VERSION = '2026.12.13-7';
 const ACK_APP_VERSION_KEY = 'bwj_ack_app_version_v1';
 
 export function sanitizeAccessInput(raw: string): string {
