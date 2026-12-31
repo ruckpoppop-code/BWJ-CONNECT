@@ -1079,6 +1079,11 @@ function UnlockedRemapApp() {
       if (!cfg.autoConnectWifi) return;
 
       const endpoint = buildEsp32WifiEndpointUrl(cfg);
+      const isHttpsPage =
+        typeof window !== 'undefined' && window.location.protocol === 'https:';
+      if (isHttpsPage && /^(ws|http):\/\//i.test(endpoint)) {
+        return;
+      }
       wifiProbeBusyRef.current = true;
       try {
         if (cfg.protocolMode === 'HTTP') {

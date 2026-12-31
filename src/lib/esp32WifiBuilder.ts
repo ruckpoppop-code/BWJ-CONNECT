@@ -133,24 +133,78 @@ export function buildEsp32WifiEndpointUrl(cfg: Esp32WifiBoardConfig): string {
   return `http://${ip}/telemetry${keyQuery}`;
 }
 
-export const ESP32_KLINE_BRIDGE_SKETCH = `#include <Arduino.h>
+function escapeCppString(raw: string): string {
+  return raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]/g, '');
+}
+
+function escapeHtmlText(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function buildEsp32BridgeSketch(
+  rawCfg?: Partial<Esp32WifiBoardConfig> | null
+): string {
+  const cfg = normalizeEsp32WifiBoardConfig(rawCfg);
+  const ssidCpp = escapeCppString(cfg.ssid);
+  const passCpp = escapeCppString(cfg.wifiPassword);
+  const keyCpp = escapeCppString(cfg.boardKey);
+  const ssidHtml = escapeHtmlText(cfg.ssid);
+  const apIpHtml = escapeHtmlText(cfg.apIp);
+  const keyQueryJs = cfg.boardKey
+    ? `/?key=${encodeURIComponent(cfg.boardKey)}`
+    : '/';
+  const wifiSetupLine =
+    cfg.wifiSecurity === 'OPEN_WITH_KEY'
+      ? '  WiFi.softAP(AP_SSID);'
+      : '  WiFi.softAP(AP_SSID, AP_PASS);';
+  const wifiGuideLine =
+    cfg.wifiSecurity === 'OPEN_WITH_KEY'
+      ? `1) ต่อ Wi-Fi <b>${ssidHtml}</b> (ไม่ตั้งรหัส AP ใช้ Key ตรวจตอนเชื่อมแทน)`
+      : `1) ต่อ Wi-Fi <b>${ssidHtml}</b> แล้วกดใช้ต่อโดยไม่มีอินเทอร์เน็ต`;
+  const authNoteHtml = cfg.boardKey ? ' (ใช้ Key ตรวจสอบ)' : '';
+
+  return `#include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include <WebSocketsServer.h>
 
-// ===================== ตั้งค่า Wi-Fi ตัวสะพาน =====================
-const char* AP_SSID        = "BWJ-WIFI";
-const char* AP_PASS        = "0636417425";
-const char* BOARD_KEY      = "612000";
+// ===================== ตั้งค่า ESP32 สะพานรับ-ส่ง K-Line =====================
+const char* AP_SSID        = "${ssidCpp}";
+${cfg.wifiSecurity === 'OPEN_WITH_KEY' ? '// โหมดเปิด AP ไม่ใส่รหัสผ่าน (ล็อกด้วย BOARD_KEY บน WebSocket)\n' : `const char* AP_PASS        = "${passCpp}";\n`}const char* BOARD_KEY      = "${keyCpp}";
 
-const int KLINE_RX_PIN     = 16;
-const int KLINE_TX_PIN     = 17;
+const int KLINE_RX_PIN     = ${cfg.rxPin};
+const int KLINE_TX_PIN     = ${cfg.txPin};
 const int LED_PIN          = 2;
-const uint32_t KLINE_BAUD  = 10400;
+const uint32_t KLINE_BAUD  = ${cfg.klineBaud};
 
 WebServer httpServer(80);
 WebSocketsServer wsServer(81);
 HardwareSerial KLine(2);
+
+bool hasValidWsKey(const char* url) {
+  if (strlen(BOARD_KEY) == 0) return true;
+  if (!url) return false;
+  const char* q = strchr(url, '?');
+  if (!q) return false;
+  q++;
+  const size_t keyLen = strlen(BOARD_KEY);
+  while (*q != '\\0') {
+    if (strncmp(q, "key=", 4) == 0) {
+      const char* val = q + 4;
+      const char* end = strchr(val, '&');
+      const size_t valLen = end ? (size_t)(end - val) : strlen(val);
+      return valLen == keyLen && strncmp(val, BOARD_KEY, keyLen) == 0;
+    }
+    const char* next = strchr(q, '&');
+    if (!next) break;
+    q = next + 1;
+  }
+  return false;
+}
 
 void flushKlineRx() {
   while (KLine.available()) (void)KLine.read();
@@ -168,7 +222,7 @@ void klineWakePulse() {
   flushKlineRx();
 }
 
-// ฟังก์ชันสะพานส่ง-รับข้อมูล K-Line พร้อมตัด Echo
+// ฟังก์ชันสะพานส่ง-รับข้อมูล K-Line แบบโปร่งใสพร้อมตัด Echo
 size_t klineBridgeXfer(const uint8_t* tx, size_t txLen, uint8_t* rx, size_t maxRx, uint32_t timeoutMs) {
   digitalWrite(LED_PIN, HIGH);
   flushKlineRx();
@@ -235,19 +289,30 @@ uint32_t getTimeout(const uint8_t* tx, size_t len) {
 }
 
 void onWsEvent(uint8_t num, WStype_t type, uint8_t* payload, size_t length) {
+  if (type == WStype_CONNECTED) {
+    const char* reqUrl = payload ? (const char*)payload : "";
+    if (!hasValidWsKey(reqUrl)) {
+      wsServer.sendTXT(num, "{\\"ok\\":false,\\"error\\":\\"INVALID_KEY\\"}\\n");
+      wsServer.disconnect(num);
+      return;
+    }
+    wsServer.sendTXT(num, "{\\"ok\\":true,\\"mode\\":\\"BRIDGE\\",\\"baud\\":${cfg.klineBaud}}\\n");
+    return;
+  }
+
   if (type == WStype_TEXT) {
     String cmd;
     for (size_t i = 0; i < length; i++) cmd += (char)payload[i];
     cmd.trim();
 
     if (cmd.equalsIgnoreCase("PING")) {
-      wsServer.sendTXT(num, "{\\"ok\\":true,\\"mode\\":\\"BRIDGE\\"}\\n");
+      wsServer.sendTXT(num, "{\\"ok\\":true,\\"mode\\":\\"BRIDGE\\",\\"baud\\":${cfg.klineBaud}}\\n");
     } else if (cmd.equalsIgnoreCase("WAKE") || cmd.equalsIgnoreCase("PULSE")) {
       klineWakePulse();
       wsServer.sendTXT(num, "{\\"ok\\":true,\\"wake\\":\\"DONE\\"}\\n");
     }
   } else if (type == WStype_BIN && length > 0) {
-    // โหมดสะพานแท้: รับไบต์จากแอป -> ส่งออก K-Line -> ส่งคำตอบกลับแอปทันที
+    // สะพานแท้: รับไบต์จากแอป -> ส่งออก K-Line -> ตัด Echo -> ส่งไบต์ตอบกลับทันที
     uint8_t rx[256];
     size_t n = klineBridgeXfer(payload, length, rx, sizeof(rx), getTimeout(payload, length));
     if (n > 0) {
@@ -258,7 +323,7 @@ void onWsEvent(uint8_t num, WStype_t type, uint8_t* payload, size_t length) {
 
 const char INDEX_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BWJ-WIFI K-Line Bridge</title>
+<title>${ssidHtml} K-Line Bridge</title>
 <style>
 *{box-sizing:border-box;font-family:-apple-system,sans-serif}
 body{margin:0;padding:16px;background:#070d0a;color:#e6f4ee}
@@ -277,7 +342,7 @@ button:disabled{opacity:.45}
 pre{background:#030705;border:1px solid #1c3329;border-radius:10px;padding:10px;height:180px;overflow:auto;font-size:12px;color:#6ee7b7;margin:0;white-space:pre-wrap;word-break:break-all}
 </style></head><body>
 <div class="card">
-<h2>BWJ-WIFI K-Line Bridge (iPhone / Android)</h2>
+<h2>${ssidHtml} K-Line Bridge (WS:81)${authNoteHtml}</h2>
 <div id="st" class="st err">ยังไม่เชื่อมต่อ</div>
 <div class="row">
 <button id="bc" onclick="tog()">เชื่อมต่อ WS:81</button>
@@ -290,10 +355,10 @@ pre{background:#030705;border:1px solid #1c3329;border-radius:10px;padding:10px;
 </div>
 </div>
 <div class="card" style="font-size:12px;line-height:1.55;color:#a7f3d0">
-<b style="color:#34d399">ป้ายแนะนำ (iPhone / Android):</b><br>
-1) ต่อ Wi-Fi <b>BWJ-WIFI</b> (รหัส 0636417425) กดใช้ต่อโดยไม่มีเน็ต<br>
-2) ถ้า iPhone เด้งถามสิทธิ์เครือข่ายภายใน ให้กด <b>อนุญาต (Allow)</b> (ถ้าเผลอปิด ไปเปิดที่ ตั้งค่า → ความเป็นส่วนตัว → เครือข่ายภายใน → Safari)<br>
-3) กด <b>เชื่อมต่อ WS:81</b> → <b>PING</b> → <b>WAKE</b> (LED ขา 2 กะพริบ = พร้อมใช้)
+<b style="color:#34d399">วิธีทดสอบสะพานรับ-ส่ง (iPhone / Android):</b><br>
+${wifiGuideLine}<br>
+2) ถ้า iPhone เด้งถามสิทธิ์เครือข่ายภายใน ให้กด <b>อนุญาต (Allow)</b><br>
+3) กด <b>เชื่อมต่อ WS:81</b> → <b>PING</b> → <b>WAKE</b> (LED ขา 2 กะพริบ = พร้อมรับ-ส่ง ${cfg.klineBaud} bps)
 </div>
 <div class="card"><pre id="log"></pre></div>
 <script>
@@ -305,8 +370,8 @@ document.getElementById('bc').className=on?'r':'';
 ['bp','bw','bs'].forEach(function(id){document.getElementById(id).disabled=!on;});}
 function tog(){
 if(ws&&ws.readyState===1){ws.close();return;}
-var host=location.hostname||'192.168.4.1';
-var url='ws://'+host+':81/?key=612000';
+var host=location.hostname||'${apIpHtml}';
+var url='ws://'+host+':81${keyQueryJs}';
 lg('Connecting '+url);
 ws=new WebSocket(url);ws.binaryType='arraybuffer';
 ws.onopen=function(){setSt(true,'เชื่อมต่อสำเร็จ: '+url);lg('OPEN OK');};
@@ -335,10 +400,10 @@ void handleRoot() {
 void handleStatus() {
   httpServer.sendHeader("Access-Control-Allow-Origin", "*");
   if (strlen(BOARD_KEY) > 0 && (!httpServer.hasArg("key") || httpServer.arg("key") != BOARD_KEY)) {
-    httpServer.send(403, "application/json", "{\\"error\\":\\"INVALID_KEY\\"}");
+    httpServer.send(403, "application/json", "{\\"ok\\":false,\\"error\\":\\"INVALID_KEY\\"}");
     return;
   }
-  httpServer.send(200, "application/json", "{\\"ok\\":true,\\"mode\\":\\"KLINE_BRIDGE\\",\\"baud\\":10400}");
+  httpServer.send(200, "application/json", "{\\"ok\\":true,\\"mode\\":\\"KLINE_BRIDGE\\",\\"baud\\":${cfg.klineBaud}}");
 }
 
 void setup() {
@@ -349,9 +414,10 @@ void setup() {
   flushKlineRx();
 
   WiFi.mode(WIFI_AP);
-  WiFi.softAP(AP_SSID, AP_PASS);
+${wifiSetupLine}
 
   httpServer.on("/", HTTP_GET, handleRoot);
+  httpServer.on("/status", HTTP_GET, handleStatus);
   httpServer.on("/telemetry", HTTP_GET, handleStatus);
   httpServer.begin();
 
@@ -372,6 +438,11 @@ void loop() {
   yield();
 }
 `;
+}
+
+export const ESP32_KLINE_BRIDGE_SKETCH = buildEsp32BridgeSketch(
+  DEFAULT_ESP32_WIFI_CONFIG
+);
 
 export const ESP32_BLE_BRIDGE_SKETCH = `#include <Arduino.h>
 #include <BLEDevice.h>
