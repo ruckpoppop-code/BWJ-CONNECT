@@ -26,7 +26,7 @@ export interface SerialPortLike {
   getInfo?: () => { usbVendorId?: number; usbProductId?: number };
 }
 
-export interface NavigatorWithSerial extends Navigator {
+export interface NavigatorWithSerial extends Omit<Navigator, 'serial'> {
   serial?: {
     requestPort: (options?: unknown) => Promise<SerialPortLike>;
     getPorts?: () => Promise<SerialPortLike[]>;
