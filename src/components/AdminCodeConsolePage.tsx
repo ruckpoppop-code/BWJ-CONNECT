@@ -74,6 +74,7 @@ import { useAccess } from './AccessProvider';
 import { AdminVaultUploaderPanel } from './AdminVaultUploaderPanel';
 import { IssueReportGroupPanel } from './IssueReportGroupPanel';
 import { KeyDeliveryModal } from './KeyDeliveryModal';
+import { HomepageContentEditor } from './HomepageContentEditor';
 
 type AdminTab =
   | 'PHONES'
@@ -84,7 +85,8 @@ type AdminTab =
   | 'ISSUES'
   | 'VAULT'
   | 'POLICY'
-  | 'AUDIT';
+  | 'AUDIT'
+  | 'HOMEPAGE';
 type StatusFilter = 'ALL' | 'LONG_TERM' | 'WAITING' | 'ACTIVE' | 'EXPIRING' | 'EXPIRED' | 'SUSPENDED';
 
 interface UsedKeySlotDraft {
@@ -710,6 +712,18 @@ export const AdminCodeConsolePage: React.FC = () => {
             >
               <FileUp className="h-3.5 w-3.5" />
               <span>คลังไฟล์รถ ({vaultFiles.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('HOMEPAGE')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'HOMEPAGE'
+                  ? 'bg-emerald-500 text-[#04110A]'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              <span>เนื้อหาหน้าแรก</span>
             </button>
             <button
               type="button"
@@ -3095,6 +3109,12 @@ export const AdminCodeConsolePage: React.FC = () => {
           }}
           onVaultChanged={setVaultFiles}
         />
+      )}
+
+      {activeTab === 'HOMEPAGE' && (
+        <section className="rounded-2xl border border-emerald-500/25 carbon-panel p-4 sm:p-5">
+          <HomepageContentEditor />
+        </section>
       )}
     </div>
   );

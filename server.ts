@@ -35,6 +35,8 @@ const DEVICE_COOKIE_NAME = 'bwj_dev';
 const VALID_CODE_REGEX = /^[A-Z0-9-]{4,32}$/;
 const VALID_PHONE_REGEX = /^0[0-9]{8,9}$/;
 const VALID_DEVICE_ID_REGEX = /^[a-zA-Z0-9_-]{12,64}$/;
+const MAX_HOMEPAGE_HTML_CHARS = 20_000;
+const MAX_HOMEPAGE_CSS_CHARS = 20_000;
 const MAX_PERMANENT_PHONE_SLOTS = 20;
 const AUTO_EXTEND_COOLDOWN_MS = 60 * 60 * 1000;
 const MS_PER_HOUR = 60 * 60 * 1000;
@@ -294,6 +296,17 @@ interface SharedVaultFileRecord {
   uploadedBy: string;
 }
 
+interface HomepageContentVersion {
+  html: string;
+  css: string;
+  updatedAtMs: number;
+}
+
+interface HomepageContentStore {
+  draft: HomepageContentVersion;
+  published: HomepageContentVersion;
+}
+
 interface StoreSchema {
   adminPasscodeHash: string | null;
   codes: Record<string, AccessCodeRecord>;
@@ -304,7 +317,45 @@ interface StoreSchema {
   flashLogs?: FlashSessionLogRecord[];
   vaultFiles: SharedVaultFileRecord[];
   systemConfig: SystemConfig;
+  homepageContent: HomepageContentStore;
   adminLogs: AdminAuditLog[];
+}
+
+function createEmptyHomepageContent(): HomepageContentStore {
+  return {
+    draft: { html: '', css: '', updatedAtMs: 0 },
+    published: { html: '', css: '', updatedAtMs: 0 },
+  };
+}
+
+function normalizeHomepageContent(value: unknown): HomepageContentStore {
+  if (!value || typeof value !== 'object') return createEmptyHomepageContent();
+  const content = value as Partial<HomepageContentStore>;
+  const normalizeVersion = (version: unknown): HomepageContentVersion => {
+    if (!version || typeof version !== 'object') {
+      return { html: '', css: '', updatedAtMs: 0 };
+    }
+    const record = version as Partial<HomepageContentVersion>;
+    return {
+      html:
+        typeof record.html === 'string' && record.html.length <= MAX_HOMEPAGE_HTML_CHARS
+          ? record.html
+          : '',
+      css:
+        typeof record.css === 'string' && record.css.length <= MAX_HOMEPAGE_CSS_CHARS
+          ? record.css
+          : '',
+      updatedAtMs:
+        typeof record.updatedAtMs === 'number' && Number.isFinite(record.updatedAtMs)
+          ? record.updatedAtMs
+          : 0,
+    };
+  };
+
+  return {
+    draft: normalizeVersion(content.draft),
+    published: normalizeVersion(content.published),
+  };
 }
 
 function createInitialStore(): StoreSchema {
@@ -567,6 +618,7 @@ function createInitialStore(): StoreSchema {
       appVersion: CURRENT_APP_VERSION,
       releaseUpdatedAtMs: now,
     },
+    homepageContent: createEmptyHomepageContent(),
     adminLogs: [],
   };
 }
@@ -715,6 +767,8 @@ function loadStore(): { schema: StoreSchema; migrated: boolean } {
     }
 
     const initial = createInitialStore();
+    const hasMissingHomepageContent =
+      !parsed.homepageContent || typeof parsed.homepageContent !== 'object';
     const loadedSys = parsed.systemConfig ?? initial.systemConfig;
     const existingVer = typeof loadedSys.appVersion === 'string' ? loadedSys.appVersion.trim() : '';
     const needsVersionBump = !existingVer || existingVer !== CURRENT_APP_VERSION;
@@ -794,6 +848,7 @@ function loadStore(): { schema: StoreSchema; migrated: boolean } {
           ? now
           : (loadedSys.releaseUpdatedAtMs ?? loadedSys.updatedAtMs ?? now),
       },
+      homepageContent: normalizeHomepageContent(parsed.homepageContent),
       adminLogs: Array.isArray(parsed.adminLogs) ? parsed.adminLogs : [],
     };
     const purgedDummyStock = purgeDummyStockVaultFiles(schema);
@@ -804,6 +859,7 @@ function loadStore(): { schema: StoreSchema; migrated: boolean } {
         needsVersionBump ||
         hasMissingInitialPhones ||
         hasMissingInitialCodes ||
+        hasMissingHomepageContent ||
         purgedDummyStock,
     };
   } catch (err) {
@@ -1458,6 +1514,11 @@ async function startServer() {
     });
   });
 
+  app.get('/api/homepage-content', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ published: store.homepageContent.published });
+  });
+
   app.get(['/apk', '/download'], (_req, res) => {
     const apkUrl = sanitizeOptionalApkUrl(store.systemConfig.apkDownloadUrl);
     if (apkUrl) {
@@ -2041,6 +2102,39 @@ async function startServer() {
       systemConfig: store.systemConfig,
       adminLogs: store.adminLogs.slice(0, 60),
     });
+  });
+
+  app.get('/api/admin/homepage-content', requireAuth, requireAdmin, (_req, res) => {
+    res.json(store.homepageContent);
+  });
+
+  app.put('/api/admin/homepage-content/draft', requireAuth, requireAdmin, (req, res) => {
+    const html = req.body?.html;
+    const css = req.body?.css;
+    if (typeof html !== 'string' || typeof css !== 'string') {
+      res.status(400).json({ error: 'กรุณาระบุ HTML และ CSS เป็นข้อความ' });
+      return;
+    }
+    if (html.length > MAX_HOMEPAGE_HTML_CHARS || css.length > MAX_HOMEPAGE_CSS_CHARS) {
+      res.status(413).json({
+        error: 'โค้ดยาวเกินกำหนด (HTML/CSS ได้สูงสุด 20,000 ตัวอักษรต่อช่อง)',
+      });
+      return;
+    }
+
+    store.homepageContent.draft = { html, css, updatedAtMs: Date.now() };
+    saveStore();
+    res.json(store.homepageContent);
+  });
+
+  app.post('/api/admin/homepage-content/publish', requireAuth, requireAdmin, (_req, res) => {
+    const now = Date.now();
+    store.homepageContent.published = {
+      ...store.homepageContent.draft,
+      updatedAtMs: now,
+    };
+    saveStore();
+    res.json(store.homepageContent);
   });
 
   // Admin: save/replace up to 10 permanent VIP phone slots (no expiration)
