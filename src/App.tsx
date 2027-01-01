@@ -42,12 +42,15 @@ import {
 } from 'lucide-react';
 import {
   SharedVaultFileRecord,
+  HomepageContentVersion,
   adminDeleteVaultFile,
+  fetchPublishedHomepageContent,
   fetchSharedVaultFileBin,
   fetchSharedVaultFileXdf,
   fetchSharedVaultFiles,
   getSafeLineGroupUrl,
 } from './lib/accessClient';
+import { buildHomepagePreviewDocument } from './lib/homepageContentPreview';
 import { AccessExpiredScreen } from './components/AccessExpiredScreen';
 import { AccessGateScreen } from './components/AccessGateScreen';
 import { useAccess } from './components/AccessProvider';
@@ -275,6 +278,9 @@ function UnlockedRemapApp() {
     signOut,
   } = useAccess();
   const [activeMenu, setActiveMenu] = useState<MenuId>('home');
+  const [publishedHomepageContent, setPublishedHomepageContent] =
+    useState<HomepageContentVersion | null>(null);
+  const [homepageContentError, setHomepageContentError] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
   const [showAnnouncementBanner, setShowAnnouncementBanner] = useState(false);
@@ -288,6 +294,30 @@ function UnlockedRemapApp() {
   const [demoFlashActive, setDemoFlashActive] = useState(false);
   const [demoFlashProgress, setDemoFlashProgress] = useState<FlashProgressEvent | null>(null);
   const [demoFlashBatteryV, setDemoFlashBatteryV] = useState<number>(12.6);
+
+  useEffect(() => {
+    if (activeMenu !== 'home') return;
+    let cancelled = false;
+    const loadPublishedContent = async () => {
+      try {
+        const content = await fetchPublishedHomepageContent();
+        if (cancelled) return;
+        setPublishedHomepageContent(content);
+        setHomepageContentError('');
+      } catch (error) {
+        if (cancelled) return;
+        setHomepageContentError(
+          error instanceof Error ? error.message : 'โหลดเนื้อหาหน้าแรกไม่สำเร็จ'
+        );
+      }
+    };
+    void loadPublishedContent();
+    const timer = window.setInterval(() => void loadPublishedContent(), 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeMenu]);
 
   useEffect(() => {
     if (!demoFlashActive) {
@@ -4023,6 +4053,33 @@ function UnlockedRemapApp() {
               </div>
             );
           })()}
+
+          {activeMenu === 'home' && homepageContentError && (
+            <div
+              role="alert"
+              className="mt-5 rounded-xl border border-red-500/40 bg-red-950/30 px-4 py-3 text-sm text-red-200"
+            >
+              โหลดเนื้อหาหน้าแรกที่เผยแพร่ไม่สำเร็จ: {homepageContentError}
+            </div>
+          )}
+          {activeMenu === 'home' &&
+            publishedHomepageContent &&
+            (publishedHomepageContent.html.trim() || publishedHomepageContent.css.trim()) && (
+              <section
+                aria-label="เนื้อหาหน้าแรกที่เผยแพร่"
+                className="mt-5 overflow-hidden rounded-2xl border border-emerald-500/25 carbon-panel"
+              >
+                <iframe
+                  title="เนื้อหาหน้าแรกที่เผยแพร่"
+                  sandbox=""
+                  srcDoc={buildHomepagePreviewDocument(
+                    publishedHomepageContent.html,
+                    publishedHomepageContent.css
+                  )}
+                  className="h-[500px] w-full border-0 bg-[#050d09]"
+                />
+              </section>
+            )}
 
           {activeMenu === 'admin_console' && <AdminCodeConsolePage />}
 

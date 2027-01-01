@@ -219,6 +219,17 @@ export interface AdminAuditLogRecord {
   createdAtMs: number;
 }
 
+export interface HomepageContentVersion {
+  html: string;
+  css: string;
+  updatedAtMs: number;
+}
+
+export interface HomepageContentStore {
+  draft: HomepageContentVersion;
+  published: HomepageContentVersion;
+}
+
 export interface AccessBootstrapInfo {
   adminConfigured: boolean;
   defaultDays: number;
@@ -686,6 +697,48 @@ export async function adminSaveSystemPolicy(policy: {
     {
       method: 'POST',
       body: JSON.stringify(policy),
+    },
+    true,
+    true
+  );
+}
+
+export async function fetchPublishedHomepageContent(): Promise<HomepageContentVersion> {
+  const res = await apiRequest<{ published: HomepageContentVersion }>(
+    '/api/homepage-content'
+  );
+  return res.published;
+}
+
+export async function adminFetchHomepageContent(): Promise<HomepageContentStore> {
+  return apiRequest<HomepageContentStore>(
+    '/api/admin/homepage-content',
+    {},
+    true,
+    true
+  );
+}
+
+export async function adminSaveHomepageDraft(payload: {
+  html: string;
+  css: string;
+}): Promise<HomepageContentStore> {
+  return apiRequest<HomepageContentStore>(
+    '/api/admin/homepage-content/draft',
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    true,
+    true
+  );
+}
+
+export async function adminPublishHomepageContent(): Promise<HomepageContentStore> {
+  return apiRequest<HomepageContentStore>(
+    '/api/admin/homepage-content/publish',
+    {
+      method: 'POST',
     },
     true,
     true
