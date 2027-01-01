@@ -31,8 +31,8 @@ import {
 import type { UseKlineAutoConnectReturn } from '../hooks/useKlineAutoConnect';
 import {
   ESP32_BLE_BRIDGE_SKETCH,
-  ESP32_KLINE_BRIDGE_SKETCH,
   Esp32WifiBoardConfig,
+  buildEsp32BridgeSketch,
   buildEsp32WifiEndpointUrl,
   loadEsp32WifiBoardConfig,
   saveEsp32WifiBoardConfig,
@@ -183,7 +183,7 @@ export const WirelessConnectPanel: React.FC<WirelessConnectPanelProps> = ({
 
   const handleCopySketch = async () => {
     try {
-      await navigator.clipboard.writeText(ESP32_KLINE_BRIDGE_SKETCH);
+      await navigator.clipboard.writeText(buildEsp32BridgeSketch(boardConfig));
       setCopiedSketch(true);
       window.setTimeout(() => setCopiedSketch(false), 1800);
     } catch {
@@ -1161,7 +1161,7 @@ export const WirelessConnectPanel: React.FC<WirelessConnectPanelProps> = ({
                         โค้ด ESP32 Wi-Fi K-Line Bridge (.ino)
                       </span>
                       <span className="block text-[10px] text-neutral-400 truncate font-mono-num">
-                        BWJ-WIFI · Key 612000 · ws://192.168.4.1:81 · RX16 / TX17 / LED2 · 10,400 bps
+                        {boardConfig.ssid} · Key {boardConfig.boardKey || '(ไม่ล็อก)'} · ws://{boardConfig.apIp}:81 · RX{boardConfig.rxPin} / TX{boardConfig.txPin} / LED2 · {boardConfig.klineBaud.toLocaleString()} bps
                       </span>
                     </div>
                   </div>
@@ -1194,7 +1194,7 @@ export const WirelessConnectPanel: React.FC<WirelessConnectPanelProps> = ({
                 </div>
                 {showBridgeSketch && (
                   <pre className="max-h-72 overflow-auto border-t border-emerald-500/20 bg-[#030705] p-3 text-[11px] leading-relaxed font-mono-num text-emerald-200">
-                    <code>{ESP32_KLINE_BRIDGE_SKETCH}</code>
+                    <code>{buildEsp32BridgeSketch(boardConfig)}</code>
                   </pre>
                 )}
               </div>

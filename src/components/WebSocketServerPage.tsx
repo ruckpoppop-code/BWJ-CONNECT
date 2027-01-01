@@ -207,7 +207,7 @@ export const WebSocketServerPage: React.FC<WebSocketServerPageProps> = ({
                   maxLength={32}
                   value={boardKey}
                   onChange={(e) => setBoardKey(e.target.value)}
-                  className="w-full rounded-lg border border-emerald-400/5py-2 bg-black/60 px-2.5 py-1.5 font-mono-num text-emerald-300 text-xs font-bold focus:border-emerald-400 focus:outline-none"
+                  className="w-full rounded-lg border border-emerald-400/50 py-2 bg-black/60 px-2.5 font-mono-num text-emerald-300 text-xs font-bold focus:border-emerald-400 focus:outline-none"
                 />
               </div>
 

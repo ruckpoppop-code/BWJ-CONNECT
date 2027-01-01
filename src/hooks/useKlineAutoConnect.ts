@@ -698,11 +698,13 @@ export function useKlineAutoConnect({
     setLastError(null);
     setIsAutoScanning(true);
 
+    const myEpoch = ++connectEpochRef.current;
+
     try {
       const previousTransport = transportRef.current;
       if (previousTransport) {
         transportRef.current = null;
-        void previousTransport.disconnect();
+        await previousTransport.disconnect();
       }
 
       appendLog('info', 'กำลังสแกนและเชื่อมต่อ Bluetooth (BLE)...');
@@ -710,12 +712,17 @@ export function useKlineAutoConnect({
         onPacket: handleWirelessPacket,
         onTelemetry: handleWirelessTelemetry,
         onDisconnect: (reason) => {
+          if (connectEpochRef.current !== myEpoch) return;
           appendLog('info', reason);
-          void disconnect(true);
+          void disconnect(true, myEpoch);
         },
       });
 
       await ble.connect();
+      if (connectEpochRef.current !== myEpoch) {
+        await ble.disconnect().catch(() => {});
+        return false;
+      }
       transportRef.current = ble;
       setConnectionType('BLUETOOTH');
       setIsConnected(true);
@@ -778,6 +785,7 @@ export function useKlineAutoConnect({
 
       const targetUrl = endpointOverride ?? wifiEndpoint;
       const targetMode = modeOverride ?? wifiProtocolMode;
+      const myEpoch = ++connectEpochRef.current;
 
       try {
         const previousTransport = transportRef.current;
@@ -794,8 +802,14 @@ export function useKlineAutoConnect({
           onPacket: handleWirelessPacket,
           onTelemetry: handleWirelessTelemetry,
           onDisconnect: (reason) => {
-            appendLog('info', reason);
-            void disconnect(true);
+            if (connectEpochRef.current !== myEpoch) return;
+            if (reason.includes('INVALID_KEY')) {
+              setLastError(reason);
+              appendLog('error', reason);
+            } else {
+              appendLog('info', reason);
+            }
+            void disconnect(true, myEpoch);
           },
         });
 

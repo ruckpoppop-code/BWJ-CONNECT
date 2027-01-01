@@ -1690,6 +1690,30 @@ export interface WirelessTransportCallbacks {
   onDisconnect?: (reason: string) => void;
 }
 
+function parseBridgeControlJson(
+  text: string
+): 'INVALID_KEY' | 'CONTROL' | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return null;
+  try {
+    const obj = JSON.parse(trimmed) as Record<string, unknown>;
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    if (obj.error === 'INVALID_KEY') return 'INVALID_KEY';
+    if (
+      obj.mode === 'BRIDGE' ||
+      obj.mode === 'KLINE_BRIDGE' ||
+      obj.wake === 'DONE'
+    ) {
+      return 'CONTROL';
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+const NORDIC_UART_SERVICE_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+
 export class WebBluetoothKlineTransport implements KlineLinkAdapter {
   private device: BluetoothDeviceLike | null = null;
   private gatt: BluetoothRemoteGATTServerLike | null = null;
@@ -1752,36 +1776,44 @@ export class WebBluetoothKlineTransport implements KlineLinkAdapter {
     if (!bytes.length) return;
     this.rxBytes += bytes.length;
     this.packetCount += 1;
-    this.appendRx(bytes);
 
     let decodedTelemetry: LiveTelemetrySample | null = null;
+    let isControlReply = false;
     try {
       const chunkText = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-      this._textLineBuf += chunkText;
-      if (this._textLineBuf.length > 2048) {
-        this._textLineBuf = this._textLineBuf.slice(-1024);
-      }
-
-      if (this._textLineBuf.includes('\n') || this._textLineBuf.includes('\r')) {
-        const lines = this._textLineBuf.split(/[\r\n]+/);
-        this._textLineBuf = lines.pop() ?? '';
-        for (const line of lines) {
-          const parsed = parseWirelessTelemetryPacket(line);
-          if (parsed) {
-            decodedTelemetry = parsed;
-            this.callbacks.onTelemetry?.(parsed);
-          }
+      isControlReply = parseBridgeControlJson(chunkText) !== null;
+      if (!isControlReply) {
+        this._textLineBuf += chunkText;
+        if (this._textLineBuf.length > 2048) {
+          this._textLineBuf = this._textLineBuf.slice(-1024);
         }
-      } else {
-        const single = parseWirelessTelemetryPacket(chunkText);
-        if (single) {
-          decodedTelemetry = single;
-          this.callbacks.onTelemetry?.(single);
-          this._textLineBuf = '';
+
+        if (this._textLineBuf.includes('\n') || this._textLineBuf.includes('\r')) {
+          const lines = this._textLineBuf.split(/[\r\n]+/);
+          this._textLineBuf = lines.pop() ?? '';
+          for (const line of lines) {
+            if (parseBridgeControlJson(line) !== null) continue;
+            const parsed = parseWirelessTelemetryPacket(line);
+            if (parsed) {
+              decodedTelemetry = parsed;
+              this.callbacks.onTelemetry?.(parsed);
+            }
+          }
+        } else {
+          const single = parseWirelessTelemetryPacket(chunkText);
+          if (single) {
+            decodedTelemetry = single;
+            this.callbacks.onTelemetry?.(single);
+            this._textLineBuf = '';
+          }
         }
       }
     } catch {
       // Binary K-Line payload
+    }
+
+    if (!isControlReply) {
+      this.appendRx(bytes);
     }
 
     this.callbacks.onPacket?.({
@@ -2178,8 +2210,11 @@ export class WebBluetoothKlineTransport implements KlineLinkAdapter {
     this.clearRx();
   }
 
-  async setBreak(_on: boolean): Promise<void> {
-    // BLE bridges manage K-Line break timing locally inside adapter firmware
+  async setBreak(on: boolean): Promise<void> {
+    if (!on || !this.isOpen) return;
+    if (this.serviceUuid?.toLowerCase() === NORDIC_UART_SERVICE_UUID) {
+      await this.writeText('WAKE');
+    }
   }
 
   async disconnect(): Promise<void> {
@@ -2256,6 +2291,7 @@ export class WifiSocketKlineTransport implements KlineLinkAdapter {
   private _rx = new Uint8Array(0);
   private _textLineBuf = '';
   private callbacks: WirelessTransportCallbacks = {};
+  private lastBridgeError: string | null = null;
 
   public mode: WifiProtocolMode = 'WS';
   public endpointUrl = '';
@@ -2300,7 +2336,8 @@ export class WifiSocketKlineTransport implements KlineLinkAdapter {
   private emitIncomingData(
     bytes: Uint8Array,
     rawText: string | null,
-    measuredRttMs?: number
+    measuredRttMs?: number,
+    isBinaryFrame = false
   ): void {
     if (measuredRttMs !== undefined && Number.isFinite(measuredRttMs)) {
       this.latencyMs = Math.max(1, Math.round(measuredRttMs));
@@ -2308,12 +2345,24 @@ export class WifiSocketKlineTransport implements KlineLinkAdapter {
     if (!bytes.length) return;
     this.rxBytes += bytes.length;
     this.packetCount += 1;
-    this.appendRx(bytes);
 
     let decodedTelemetry: LiveTelemetrySample | null = null;
-    const text =
-      rawText ?? new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-    if (text) {
+    const controlKind =
+      !isBinaryFrame && rawText !== null ? parseBridgeControlJson(rawText) : null;
+    if (controlKind === 'INVALID_KEY') {
+      this.lastBridgeError =
+        'คีย์เชื่อมบอร์ด Wi-Fi ไม่ถูกต้อง (INVALID_KEY) — ตรวจสอบคีย์ให้ตรงกับโค้ด ESP32';
+    }
+    const isControlReply = controlKind !== null;
+
+    if (isBinaryFrame || !isControlReply) {
+      this.appendRx(bytes);
+    }
+
+    const text = isBinaryFrame
+      ? ''
+      : rawText ?? new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    if (text && !isControlReply) {
       const direct = parseWirelessTelemetryPacket(text);
       if (direct) {
         decodedTelemetry = direct;
@@ -2360,6 +2409,7 @@ export class WifiSocketKlineTransport implements KlineLinkAdapter {
     this.txBytes = 0;
     this.packetCount = 0;
     this.latencyMs = null;
+    this.lastBridgeError = null;
 
     const hostLabel = new URL(validUrl).host;
     this.deviceLabel =
@@ -2419,12 +2469,12 @@ export class WifiSocketKlineTransport implements KlineLinkAdapter {
         ws.onmessage = async (ev: MessageEvent) => {
           if (typeof ev.data === 'string') {
             const u8 = new TextEncoder().encode(ev.data);
-            this.emitIncomingData(u8, ev.data);
+            this.emitIncomingData(u8, ev.data, undefined, false);
           } else if (ev.data instanceof ArrayBuffer) {
-            this.emitIncomingData(new Uint8Array(ev.data), null);
+            this.emitIncomingData(new Uint8Array(ev.data), null, undefined, true);
           } else if (ev.data instanceof Blob) {
             const buf = await ev.data.arrayBuffer();
-            this.emitIncomingData(new Uint8Array(buf), null);
+            this.emitIncomingData(new Uint8Array(buf), null, undefined, true);
           }
         };
 
@@ -2444,11 +2494,12 @@ export class WifiSocketKlineTransport implements KlineLinkAdapter {
           window.clearTimeout(timeoutId);
           const wasOpen = this._isOpen;
           this._isOpen = false;
+          const bridgeErr = this.lastBridgeError;
           if (!settled) {
             settled = true;
-            reject(new Error(`การเชื่อมต่อ Wi-Fi ถูกปิด (${validUrl})`));
+            reject(new Error(bridgeErr ?? `การเชื่อมต่อ Wi-Fi ถูกปิด (${validUrl})`));
           } else if (wasOpen) {
-            this.callbacks.onDisconnect?.('การเชื่อมต่อ Wi-Fi ถูกตัดแล้ว');
+            this.callbacks.onDisconnect?.(bridgeErr ?? 'การเชื่อมต่อ Wi-Fi ถูกตัดแล้ว');
           }
         };
       });
@@ -2583,8 +2634,11 @@ export class WifiSocketKlineTransport implements KlineLinkAdapter {
     this.clearRx();
   }
 
-  async setBreak(_on: boolean): Promise<void> {
-    // Wi-Fi bridges manage K-Line break timing locally inside adapter firmware
+  async setBreak(on: boolean): Promise<void> {
+    if (!on) return;
+    if (this.mode === 'WS' && this.isOpen && this.ws) {
+      await this.writeText('WAKE');
+    }
   }
 
   async disconnect(): Promise<void> {
@@ -2596,12 +2650,17 @@ export class WifiSocketKlineTransport implements KlineLinkAdapter {
     this.pollAbort?.abort();
     this.pollAbort = null;
     if (this.ws) {
+      const sock = this.ws;
+      this.ws = null;
+      sock.onopen = null;
+      sock.onmessage = null;
+      sock.onerror = null;
+      sock.onclose = null;
       try {
-        this.ws.close();
+        sock.close();
       } catch {
         // ignore
       }
-      this.ws = null;
     }
     this.clearRx();
   }
