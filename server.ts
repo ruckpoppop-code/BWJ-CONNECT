@@ -1024,8 +1024,66 @@ function verifyEnvAdminPasscode(passcode: string, configuredPasscode: string): b
   const candidate = crypto.createHash('sha256').update(passcode).digest();
   const expected = crypto.createHash('sha256').update(configuredPasscode).digest();
   return crypto.timingSafeEqual(candidate, expected);
+  }
+
+function matchesAdminPasscode(passcode: string): boolean {
+  if (!passcode) return false;
+  const envPasscode = getConfiguredAdminPasscode();
+  const matchesPrimary = envPasscode
+    ? verifyEnvAdminPasscode(passcode, envPasscode)
+    : store.adminPasscodeHash
+    ? verifyPasscodeHash(passcode, store.adminPasscodeHash)
+    : false;
+  if (matchesPrimary) return true;
+  if (getConfiguredExtraAdminPasscodes().some((candidate) => verifyEnvAdminPasscode(passcode, candidate))) {
+    return true;
+  }
+  return ADMIN_SCRYPT_HASHES.some((hash) => verifyPasscodeHash(passcode, hash));
 }
 
+function isAdminPasscodeConfigured(): boolean {
+  return (
+    Boolean(getConfiguredAdminPasscode()) ||
+    Boolean(store.adminPasscodeHash) ||
+    getConfiguredExtraAdminPasscodes().length > 0 ||
+    ADMIN_SCRYPT_HASHES.length > 0
+  );
+}
+
+const ADMIN_LOGIN_MAX_FAILURES = 10;
+const ADMIN_LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const adminLoginFailures = new Map<string, { count: number; resetAt: number }>();
+
+function getAdminLoginKey(req: Request): string {
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+function isAdminLoginLocked(req: Request): boolean {
+  const entry = adminLoginFailures.get(getAdminLoginKey(req));
+  if (!entry) return false;
+  if (Date.now() > entry.resetAt) {
+    adminLoginFailures.delete(getAdminLoginKey(req));
+    return false;
+  }
+  return entry.count >= ADMIN_LOGIN_MAX_FAILURES;
+}
+
+function recordAdminLoginFailure(req: Request): void {
+  const key = getAdminLoginKey(req);
+  const now = Date.now();
+  const entry = adminLoginFailures.get(key);
+  if (!entry || now > entry.resetAt) {
+    adminLoginFailures.set(key, { count: 1, resetAt: now + ADMIN_LOGIN_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+  if (adminLoginFailures.size > 5000) {
+    for (const [k, v] of adminLoginFailures) {
+      if (now > v.resetAt) adminLoginFailures.delete(k);
+    }
+  }
+}
+  
 interface SessionPayload {
   role: 'ADMIN' | 'USER';
   code: string;
@@ -1399,6 +1457,23 @@ function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction): vo
   next();
 }
 
+function sendAdminSession(req: Request, res: Response): void {
+  const now = Date.now();
+  const token = signToken('ADMIN', 'ADMIN', 'Admin (BWJ REMAP)', true);
+  setSessionCookie(req, res, token, Math.round(PERMANENT_TOKEN_TTL_MS / 1000));
+  res.json({
+    token,
+    session: buildSessionView({
+      role: 'ADMIN',
+      code: 'ADMIN',
+      label: 'Admin (BWJ REMAP)',
+      isPermanent: true,
+      iat: now,
+      exp: now + PERMANENT_TOKEN_TTL_MS,
+    }),
+  });
+}
+
 function buildSessionView(payload: SessionPayload) {
   if (payload.role === 'ADMIN') {
     return {
@@ -1497,9 +1572,8 @@ async function startServer() {
 
   // Public bootstrap info (no PII, no secrets)
   app.get('/api/access/bootstrap', (_req, res) => {
-    const hasEnvPasscode = Boolean(getConfiguredAdminPasscode());
     res.json({
-      adminConfigured: hasEnvPasscode || Boolean(store.adminPasscodeHash),
+      adminConfigured: isAdminPasscodeConfigured(),
       defaultDays: store.systemConfig.defaultDays,
       contactText: store.systemConfig.contactText,
       lineGroupUrl: sanitizeHttpUrl(store.systemConfig.lineGroupUrl, DEFAULT_LINE_GROUP_URL),
@@ -1822,6 +1896,15 @@ async function startServer() {
     }
 
     const record = store.codes[code];
+    if (!record && !isAdminLoginLocked(req)) {
+      const rawCode = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+      if (matchesAdminPasscode(rawCode) || matchesAdminPasscode(code)) {
+        adminLoginFailures.delete(getAdminLoginKey(req));
+        sendAdminSession(req, res);
+        return;
+      }
+      recordAdminLoginFailure(req);
+    }
     if (!record) {
       res.status(401).json({
         error: isMaintenanceModeActive()
@@ -1983,25 +2066,13 @@ async function startServer() {
       return;
     }
 
-    const envPasscode = getConfiguredAdminPasscode();
-    const extraEnvPasscodes = getConfiguredExtraAdminPasscodes();
-    const matchesPrimary = envPasscode
-      ? verifyEnvAdminPasscode(passcode, envPasscode)
-      : store.adminPasscodeHash
-      ? verifyPasscodeHash(passcode, store.adminPasscodeHash)
-      : false;
-    const matchesExtraEnv = extraEnvPasscodes.some((candidate) =>
-      verifyEnvAdminPasscode(passcode, candidate)
-    );
-    const matchesBuiltInHash = ADMIN_SCRYPT_HASHES.some((hash) =>
-      verifyPasscodeHash(passcode, hash)
-    );
-    const valid =
-      matchesPrimary ||
-      matchesExtraEnv ||
-      matchesBuiltInHash;
+    if (isAdminLoginLocked(req)) {
+      res.status(429).json({ error: 'กรอกรหัสแอดมินผิดหลายครั้งเกินไป กรุณารอ 15 นาทีแล้วลองใหม่' });
+      return;
+    }
 
-    if (!valid) {
+    if (!matchesAdminPasscode(passcode)) {
+      recordAdminLoginFailure(req);
       res.status(401).json({
         error:
           'รหัสแอดมินไม่ถูกต้อง (หากต้องการตั้งรหัสที่ต้องการ ให้ตั้งค่า ADMIN_PASSCODE ใน Settings → Secrets)',
@@ -2009,20 +2080,8 @@ async function startServer() {
       return;
     }
 
-    const now = Date.now();
-    const token = signToken('ADMIN', 'ADMIN', 'Admin (BWJ REMAP)', true);
-    setSessionCookie(req, res, token, Math.round(PERMANENT_TOKEN_TTL_MS / 1000));
-    res.json({
-      token,
-      session: buildSessionView({
-        role: 'ADMIN',
-        code: 'ADMIN',
-        label: 'Admin (BWJ REMAP)',
-        isPermanent: true,
-        iat: now,
-        exp: now + PERMANENT_TOKEN_TTL_MS,
-      }),
-    });
+    adminLoginFailures.delete(getAdminLoginKey(req));
+    sendAdminSession(req, res);
   });
 
   // Live session check & automatic login restoration (reflects admin extensions, permanent phones, and suspensions)
