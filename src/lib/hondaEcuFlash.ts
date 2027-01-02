@@ -2859,7 +2859,7 @@ export class HondaEcuFlasher {
       interBlockDelayMs = shinCfg.interBlockDelayMs;
     }
     const startChunk = chunk;
-    const totalBlocks = Math.max(0, chunks - startChunk);
+    let totalBlocks = Math.max(0, chunks - startChunk);
     let writtenBlocks = 0;
     let skippedBlocks = 0;
 
@@ -3027,8 +3027,10 @@ export class HondaEcuFlasher {
         chunkSize = 64;
         addrStep = 4;
         chunks = Math.floor(len / 64);
+        totalBlocks = Math.max(0, chunks - startChunk);
         addr = startOff / 16;
         skipBlanks = false;
+        noReplyRetry = 0;
         pkt[0] = 126;
         pkt[1] = 75;
         pkt[2] = 1;
