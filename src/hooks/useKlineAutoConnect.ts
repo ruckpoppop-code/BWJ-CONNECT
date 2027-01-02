@@ -1079,11 +1079,22 @@ export function useKlineAutoConnect({
         ecmInfo?: AttachInfoResult | null;
       }
     ) => {
-      if (!flasherRef.current || !isConnected || isReadingRom || isFlashing) {
+      if (!flasherRef.current || !isConnected) {
+        const msg = 'ยังไม่ได้เชื่อมต่อสาย OTG กับกล่อง — ต่อสายแล้วลองอัดใหม่';
+        appendLog('error', msg);
+        setLastError(msg);
+        return false;
+      }
+      if (isReadingRom || isFlashing) {
+        const msg = 'ระบบกำลังสื่อสารกับกล่องอยู่ — รอให้งานเดิมเสร็จก่อนแล้วลองใหม่';
+        appendLog('error', msg);
+        setLastError(msg);
         return false;
       }
       if (!transportRef.current?.isOpen) {
-        appendLog('error', 'พอร์ตสายจูนถูกตัดการเชื่อมต่อ — กำลังรีเซ็ตเพื่อเชื่อมใหม่');
+        const msg = 'พอร์ตสายจูนถูกตัดการเชื่อมต่อ — กำลังรีเซ็ตเพื่อเชื่อมใหม่';
+        appendLog('error', msg);
+        setLastError(msg);
         await disconnect(true);
         return false;
       }
@@ -1097,6 +1108,9 @@ export function useKlineAutoConnect({
       await new Promise((r) => setTimeout(r, 150));
       try {
         if (!flasherRef.current || !transportRef.current?.isOpen) {
+          const msg = 'สายหลุดระหว่างเตรียมอัด — ต่อสายใหม่แล้วลองอีกครั้ง';
+          appendLog('error', msg);
+          setLastError(msg);
           return false;
         }
         const ok = await flasherRef.current.startFlash(binBytes, {

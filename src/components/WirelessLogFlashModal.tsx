@@ -466,6 +466,11 @@ export const WirelessLogFlashModal: React.FC<WirelessLogFlashModalProps> = ({
         tone: 'ok',
         text: 'อัดไฟล์ไร้สายด้วยชุดคำสั่งจากล็อกสำเร็จ! กรุณาปิด-เปิดสวิตช์กุญแจรถ',
       });
+    } else {
+      setActionMessage({
+        tone: 'err',
+        text: `อัดไฟล์ไร้สายไม่สำเร็จ${kline.lastError ? `: ${kline.lastError}` : ''} — ตรวจสัญญาณ/แบตเตอรี่ แล้วลองใหม่หรือเปิด Recovery`,
+      });
     }
   };
 
