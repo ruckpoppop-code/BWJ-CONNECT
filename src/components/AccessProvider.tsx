@@ -482,7 +482,7 @@ export const AccessProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const next = await activateAccessCode(cleanCode, customerName);
       try {
         window.localStorage.setItem('bwj_remember_login_key', shouldRemember ? 'true' : 'false');
-        if (shouldRemember) {
+        if (shouldRemember && next.role !== 'ADMIN') {
           window.localStorage.setItem('bwj_saved_login_key', cleanCode);
         } else {
           window.localStorage.removeItem('bwj_saved_login_key');
